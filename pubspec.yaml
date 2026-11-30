@@ -24,7 +24,7 @@ dependencies:
   roteiro:
     git:
       url: https://github.com/allebarrosm/roteiro-componente
-      ref: 3bbfcd79991fb7ea4274a2f20b1d44ea78fc709c
+      ref: 97d4f72043d8a413673e1817a5e76b4a85fb24ab
 
 dev_dependencies:
   flutter_test:
