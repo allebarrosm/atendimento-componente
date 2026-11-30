@@ -25,6 +25,10 @@ part 'atendimento_store.g.dart';
 ///
 /// As regras de dados ficam no [AtendimentoRepository]; aqui só mora o que é
 /// tela: o que mostrar no mapa/lista e como reagir às ações do usuário.
+/// Avisado quando a primeira leva de dados de [AtendimentoStoreBase.load]
+/// já está plotada.
+typedef AtendimentoFirstDataCallback = void Function();
+
 class AtendimentoStore = AtendimentoStoreBase with _$AtendimentoStore;
 
 abstract class AtendimentoStoreBase with Store {
@@ -85,6 +89,9 @@ abstract class AtendimentoStoreBase with Store {
 
   @observable
   bool loadingMore = false;
+
+  /// Identifica a chamada de [load] mais recente.
+  int _loadGeneration = 0;
 
   @observable
   String? errorMessage;
@@ -234,6 +241,12 @@ abstract class AtendimentoStoreBase with Store {
   // ---------------------------------------------------------------- ações
 
   /// Carrega estatísticas e as primeiras páginas para o período/filtros.
+  ///
+  /// Cada página é plotada assim que chega. [onFirstData] é chamado quando a
+  /// primeira leva já está no mapa (ou quando a carga termina sem dados), para
+  /// o app fechar o "Carregando..." e deixar o usuário navegar enquanto as
+  /// demais páginas, os clientes sem atendimento e as estatísticas chegam
+  /// ([loading] continua `true` até o fim).
   @action
   Future<void> load({
     DateTime? start,
@@ -247,7 +260,21 @@ abstract class AtendimentoStoreBase with Store {
     String? type,
     String? modalityValue,
     AgendamentosFiltro? agendamentosFilter,
+    AtendimentoFirstDataCallback? onFirstData,
   }) async {
+    // Cada `load` invalida o anterior: se o usuário reaplicar o filtro com a
+    // carga anterior ainda em andamento, as respostas antigas são descartadas
+    // em vez de se misturarem com as novas.
+    final generation = ++_loadGeneration;
+    bool stale() => generation != _loadGeneration;
+
+    var firstDataNotified = false;
+    void notifyFirstData() {
+      if (firstDataNotified) return;
+      firstDataNotified = true;
+      onFirstData?.call();
+    }
+
     startDate = start == null ? null : AtendimentoQuery.startOfDay(start);
     endDate = end == null ? null : AtendimentoQuery.endOfDay(end);
     agent = agentCode;
@@ -313,6 +340,7 @@ abstract class AtendimentoStoreBase with Store {
             // Os clientes sem atendimento entram no fim, pelo futuro acima.
             includeClientsWithoutService: false,
           );
+          if (stale()) return;
           if (!result.isSuccess) {
             _fail(result.errorMessage ?? 'Falha ao carregar atendimentos.');
             break;
@@ -325,6 +353,10 @@ abstract class AtendimentoStoreBase with Store {
 
           // Plota já a página que chegou.
           await _rebuild();
+          if (stale()) return;
+          // A primeira página já está no mapa: quem chamou pode liberar a
+          // tela (fechar o "Carregando...") enquanto o resto continua.
+          notifyFirstData();
 
           finished = data.services.isEmpty ||
               data.services.length < repository.pageSize ||
@@ -334,6 +366,7 @@ abstract class AtendimentoStoreBase with Store {
 
       if (clientsFuture != null) {
         final clientsResult = await clientsFuture;
+        if (stale()) return;
         if (!clientsResult.isSuccess) {
           if (agendamentos == AgendamentosFiltro.naoAtendidos) {
             _fail(
@@ -344,14 +377,19 @@ abstract class AtendimentoStoreBase with Store {
         } else {
           clients.addAll(clientsResult.value!);
           await _rebuild();
+          if (stale()) return;
+          notifyFirstData();
         }
       }
 
       final stats = await statsFuture;
+      if (stale()) return;
       statistics =
           stats.isSuccess ? stats.value : AtendimentoStatistics.empty;
     } finally {
-      loading = false;
+      if (!stale()) loading = false;
+      // Sem dados (erro/vazio) também libera quem está esperando.
+      notifyFirstData();
     }
   }
 

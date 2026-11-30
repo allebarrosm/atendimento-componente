@@ -600,7 +600,8 @@ mixin _$AtendimentoStore on AtendimentoStoreBase, Store {
       String? clientNameValue,
       String? type,
       String? modalityValue,
-      AgendamentosFiltro? agendamentosFilter}) {
+      AgendamentosFiltro? agendamentosFilter,
+      AtendimentoFirstDataCallback? onFirstData}) {
     return _$loadAsyncAction.run(() => super.load(
         start: start,
         end: end,
@@ -612,7 +613,8 @@ mixin _$AtendimentoStore on AtendimentoStoreBase, Store {
         clientNameValue: clientNameValue,
         type: type,
         modalityValue: modalityValue,
-        agendamentosFilter: agendamentosFilter));
+        agendamentosFilter: agendamentosFilter,
+        onFirstData: onFirstData));
   }
 
   late final _$loadMoreAsyncAction =

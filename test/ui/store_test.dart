@@ -33,6 +33,78 @@ void main() {
   }
 
   group('AtendimentoStore.load', () {
+    test('avisa a primeira leva antes do fim da carga', () async {
+      final gate = Completer<void>();
+      final api = FakeApi(
+        pages: [
+          [atendimentoJson(id: 1, codePerson: '100')],
+        ],
+        clientsWithoutService: [
+          atendimentoJson(
+            id: 9,
+            codePerson: '900',
+            situation: 'NaoVisitadoSemAgenda',
+          ),
+        ],
+        clientsGate: gate,
+      );
+      final store = buildStore(api);
+      final firstData = Completer<void>();
+
+      final loading = store.load(
+        start: period,
+        end: period.add(const Duration(days: 30)),
+        onFirstData: firstData.complete,
+      );
+      await firstData.future;
+
+      // Primeira página já plotada; clientes sem atendimento ainda chegando.
+      expect(store.loading, isTrue);
+      expect(store.clients, hasLength(1));
+      expect(store.markers, isNotEmpty);
+
+      gate.complete();
+      await loading;
+      expect(store.loading, isFalse);
+      expect(store.clients, hasLength(2));
+    });
+
+    test('carga antiga em andamento não se mistura com a nova', () async {
+      final gate = Completer<void>();
+      final api = FakeApi(
+        pages: [
+          [atendimentoJson(id: 1, codePerson: '100')],
+        ],
+        clientsWithoutService: [
+          atendimentoJson(
+            id: 9,
+            codePerson: '900',
+            situation: 'NaoVisitadoSemAgenda',
+          ),
+        ],
+        clientsGate: gate,
+      );
+      final store = buildStore(api);
+
+      final first = store.load(
+        start: period,
+        end: period.add(const Duration(days: 30)),
+      );
+      await Future<void>.delayed(Duration.zero);
+      // Reaplica com outro período antes da primeira terminar.
+      final second = store.load(
+        start: period,
+        end: period.add(const Duration(days: 10)),
+      );
+
+      gate.complete();
+      await Future.wait([first, second]);
+
+      expect(store.loading, isFalse);
+      // 1 atendimento + 1 cliente sem atendimento, só da segunda carga.
+      expect(store.clients, hasLength(2));
+    });
+
     test('carrega páginas, estatísticas, contadores e títulos', () async {
       final api = FakeApi(
         pages: [

@@ -92,7 +92,14 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
       reaction<bool>(
         (_) => widget.store.loading,
         (loading) {
-          if (!loading) _fitMarkers();
+          // Nova carga: enquadra uma vez, assim que a primeira leva chegar
+          // (reação de marcadores abaixo). Não reenquadra no fim, porque o
+          // usuário já pode estar navegando enquanto o resto carrega.
+          if (loading) {
+            _fitted = false;
+          } else if (!_fitted) {
+            _fitMarkers();
+          }
         },
       ),
       reaction<int>(
@@ -115,10 +122,12 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
 
   void _fitMarkers() {
     if (!mounted || widget.store.markers.isEmpty) return;
+    // Marca já: páginas chegando em sequência não disparam vários
+    // enquadramentos.
+    _fitted = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await _mapController.zoomToFit();
-      _fitted = true;
     });
   }
 
@@ -353,6 +362,16 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
               },
               onOpenStreetView: _mapController.openStreetView,
             ),
+          ),
+        // O restante da carga (próximas páginas, clientes sem atendimento,
+        // estatísticas) chega em segundo plano: só uma barra fina, sem
+        // bloquear a navegação no mapa.
+        if (store.loading)
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(child: LinearProgressIndicator(minHeight: 3)),
           ),
       ],
     );
