@@ -35,6 +35,7 @@ class AtendimentoRepository {
     this.geocoder,
     this.pageSize = 50,
     this.maxPagesPerLoad = 10,
+    this.reuseWindow = const Duration(minutes: 2),
   });
 
   final AtendimentoApi api;
@@ -46,6 +47,16 @@ class AtendimentoRepository {
 
   /// Limite de páginas do primeiro carregamento (evita loop infinito).
   final int maxPagesPerLoad;
+
+  /// Por quanto tempo o resultado de estatísticas e de clientes sem
+  /// atendimento é reaproveitado quando os parâmetros **dessas** consultas não
+  /// mudaram (ex.: só trocou tipo, modalidade ou "Agendamentos").
+  final Duration reuseWindow;
+
+  final _ParamsCache<AtendimentoResult<AtendimentoStatistics>> _statsCache =
+      _ParamsCache();
+  final _ParamsCache<AtendimentoResult<List<Atendimento>>> _clientsCache =
+      _ParamsCache();
 
   /// Carrega uma página e devolve os atendimentos prontos para o mapa.
   ///
@@ -71,8 +82,7 @@ class AtendimentoRepository {
 
     // Basta o período: o representante é opcional na consulta (e o filtro
     // "Agendamentos" precisa dessa chamada também no modo "Vazio").
-    final canCallClients =
-        query.clientParams().containsKey('dataInicial');
+    final canCallClients = query.clientParams().containsKey('dataInicial');
 
     final callClients = page == 0 &&
         !onlyAttended &&
@@ -87,8 +97,7 @@ class AtendimentoRepository {
         ? api.getServices(query.serviceParams(page: page, pageSize: pageSize))
         : null;
 
-    final clientsResponse =
-        clientsFuture == null ? null : await clientsFuture;
+    final clientsResponse = clientsFuture == null ? null : await clientsFuture;
     final servicesResponse =
         servicesFuture == null ? null : await servicesFuture;
 
@@ -117,18 +126,16 @@ class AtendimentoRepository {
       raw.addAll(servicesJson);
     }
 
-    final services = <Atendimento>[];
+    final parsed = <Atendimento>[];
     for (final json in raw) {
-      var atendimento = Atendimento.fromJson(json);
-
+      final atendimento = Atendimento.fromJson(json);
       if (!haveServices &&
           atendimento.situationService != 'NaoVisitadoSemAgenda') {
         haveServices = true;
       }
-
-      atendimento = await _prepareCoordinates(atendimento);
-      services.add(atendimento);
+      parsed.add(atendimento);
     }
+    final services = await _prepareAll(parsed);
 
     return AtendimentoResult.success(
       AtendimentoPage(
@@ -144,8 +151,19 @@ class AtendimentoRepository {
   /// em paralelo com os atendimentos e plotar cada parte assim que chega.
   Future<AtendimentoResult<List<Atendimento>>> fetchClientsWithoutService(
     AtendimentoQuery query,
+  ) {
+    final params = query.clientParams();
+    return _clientsCache.get(
+      params,
+      reuseWindow,
+      () => _fetchClientsWithoutService(params),
+    );
+  }
+
+  Future<AtendimentoResult<List<Atendimento>>> _fetchClientsWithoutService(
+    Map<String, String> params,
   ) async {
-    final response = await api.getClientsWithoutService(query.clientParams());
+    final response = await api.getClientsWithoutService(params);
     if (!response.success) {
       return AtendimentoResult.error(
         response.errorMessage ??
@@ -153,10 +171,10 @@ class AtendimentoRepository {
       );
     }
 
-    final result = <Atendimento>[];
-    for (final json in _decodeList(response.body ?? '')) {
-      result.add(await _prepareCoordinates(Atendimento.fromJson(json)));
-    }
+    final result = await _prepareAll([
+      for (final json in _decodeList(response.body ?? ''))
+        Atendimento.fromJson(json),
+    ]);
     return AtendimentoResult.success(result);
   }
 
@@ -198,7 +216,14 @@ class AtendimentoRepository {
       );
     }
 
-    final response = await api.getStatistics(query.statisticsParams());
+    final params = query.statisticsParams();
+    return _statsCache.get(params, reuseWindow, () => _fetchStatistics(params));
+  }
+
+  Future<AtendimentoResult<AtendimentoStatistics>> _fetchStatistics(
+    Map<String, String> params,
+  ) async {
+    final response = await api.getStatistics(params);
     if (!response.success) {
       return AtendimentoResult.error(
         response.errorMessage ?? 'Não foi possível carregar as estatísticas.',
@@ -244,6 +269,10 @@ class AtendimentoRepository {
         response.errorMessage ?? 'Não foi possível salvar a coordenada.',
       );
     }
+    // A coordenada mudou: não reaproveitar resultados com a posição antiga.
+    _clientsCache.clear();
+    _resolvedCoordinates
+        .removeWhere((key, _) => key.startsWith('$codePerson|'));
     return const AtendimentoResult.success(true);
   }
 
@@ -263,21 +292,62 @@ class AtendimentoRepository {
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
+  /// Coordenada já resolvida por cliente+endereço nesta sessão (inclusive
+  /// falhas, guardadas como `null`). "Clientes sem atendimento" repete o mesmo
+  /// cliente em cada dia do período; sem isso cada repetição geocodificava e
+  /// gravava a coordenada de novo, e cada recarga refazia tudo.
+  final Map<String, Future<GeoPoint?>> _resolvedCoordinates =
+      <String, Future<GeoPoint?>>{};
+
+  /// Quantas geocodificações rodam ao mesmo tempo.
+  static const int _geocodeConcurrency = 6;
+
+  /// Prepara as coordenadas de todos, em paralelo (limitado) e na ordem
+  /// original. Linhas que já têm coordenada não fazem nenhuma chamada.
+  Future<List<Atendimento>> _prepareAll(List<Atendimento> items) async {
+    final result = List<Atendimento?>.filled(items.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < items.length) {
+        final index = next++;
+        result[index] = await _prepareCoordinates(items[index]);
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < math.min(_geocodeConcurrency, items.length); i++)
+        worker(),
+    ]);
+    return result.cast<Atendimento>();
+  }
+
+  Future<GeoPoint?> _resolveClientCoordinate(Atendimento atendimento) {
+    final key =
+        '${atendimento.codePerson}|${sanitizeAddress(atendimento.address)}';
+    return _resolvedCoordinates.putIfAbsent(key, () async {
+      final geo = await geocodeAddress(atendimento.address);
+      if (geo != null) {
+        // Grava em segundo plano: o mapa não precisa esperar o POST.
+        api.updateClientCoordinate(<String, String>{
+          'codCliente': atendimento.codePerson,
+          'latitude': geo.latitude.toString(),
+          'longitude': geo.longitude.toString(),
+        }).catchError((Object _) => const AtendimentoResponse.failure(null));
+      }
+      return geo;
+    });
+  }
+
   Future<Atendimento> _prepareCoordinates(Atendimento atendimento) async {
     var current = atendimento;
 
     if (!current.hasValidClientCoord) {
-      final geo = await geocodeAddress(current.address);
+      final geo = await _resolveClientCoordinate(current);
       if (geo != null) {
         current = current.copyWith(
           latClient: geo.latitude,
           lonClient: geo.longitude,
         );
-        await api.updateClientCoordinate(<String, String>{
-          'codCliente': current.codePerson,
-          'latitude': geo.latitude.toString(),
-          'longitude': geo.longitude.toString(),
-        });
       }
     }
 
@@ -315,7 +385,8 @@ class AtendimentoRepository {
     groups.forEach((_, indexes) {
       if (indexes.length < 2) return;
       final origin = result[indexes.first].serviceLocation!;
-      final offsets = _spiral(origin, count: indexes.length - 1, radiusMeters: 2);
+      final offsets =
+          _spiral(origin, count: indexes.length - 1, radiusMeters: 2);
       for (var i = 1; i < indexes.length; i++) {
         result[indexes[i]] = result[indexes[i]].copyWith(
           latService: offsets[i - 1].latitude,
@@ -340,7 +411,8 @@ class AtendimentoRepository {
       final radius = radiusMeters * math.sqrt((i + 1) / (count + 1));
       final angle = i * goldenAngle;
       final dLat = radius * math.cos(angle) / metersPerDegree;
-      final dLon = radius * math.sin(angle) /
+      final dLon = radius *
+          math.sin(angle) /
           (metersPerDegree * math.cos(origin.latitude * math.pi / 180));
       points.add(GeoPoint(origin.latitude + dLat, origin.longitude + dLon));
     }
@@ -371,11 +443,53 @@ class AtendimentoRepository {
         list = const [];
       }
 
-      return list
-          .whereType<Map<String, dynamic>>()
-          .toList(growable: false);
+      return list.whereType<Map<String, dynamic>>().toList(growable: false);
     } catch (_) {
       return const [];
     }
+  }
+}
+
+/// Último resultado de uma consulta, reaproveitado enquanto os parâmetros
+/// forem os mesmos e dentro da janela de validade. Resultados com erro não
+/// ficam guardados.
+class _ParamsCache<T extends AtendimentoResult<Object?>> {
+  String? _key;
+  Future<T>? _future;
+  DateTime? _at;
+
+  void clear() {
+    _key = null;
+    _future = null;
+    _at = null;
+  }
+
+  Future<T> get(
+    Map<String, String> params,
+    Duration window,
+    Future<T> Function() load,
+  ) {
+    final key = (params.entries.toList()
+          ..sort((a, b) => a.key.compareTo(b.key)))
+        .map((e) => '${e.key}=${e.value}')
+        .join('&');
+    final now = DateTime.now();
+    if (_future != null &&
+        _key == key &&
+        _at != null &&
+        now.difference(_at!) < window) {
+      return _future!;
+    }
+
+    _key = key;
+    _at = now;
+    final future = load();
+    _future = future;
+    future.then((result) {
+      if (!result.isSuccess && identical(_future, future)) _future = null;
+    }, onError: (Object _) {
+      if (identical(_future, future)) _future = null;
+    });
+    return future;
   }
 }

@@ -281,11 +281,12 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
           polylines: store.polylines,
           titles: store.showClient ? store.titles.toList() : const [],
           initialZoom: widget.initialZoom,
-          // Sem o agrupamento por zoom do `roteiro`: ele tira marcadores da
-          // lista a cada mudança de câmera, e o toque chegava com um id que já
-          // não existia ("Unknown marker ID ... in onTap" no Android). Também
-          // garante que todos os pontos filtrados fiquem plotados.
-          clustering: false,
+          // Agrupamento do `roteiro`: só a área visível vai para o mapa e, com
+          // o mapa afastado, pontos próximos com o mesmo ícone aparecem uma vez
+          // (o toque aproxima). Recalcula só quando a câmera para, não a cada
+          // quadro, então o id tocado continua existindo no Android. No modo
+          // "Alterar coordenadas" os pinos são arrastáveis e nunca agrupam.
+          clustering: true,
           streetViewTarget: store.streetViewCoord,
           // A janela de detalhes (Data/Cliente/CNPJ...) é só do Web. No
           // mobile o pino selecionado mostra apenas o card de Street View.
@@ -390,7 +391,7 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
                     titles: store.showClient ? store.titles.toList() : const [],
                     initialTarget: _mapController.adjustedLocation,
                     initialZoom: _mapController.lastZoom ?? widget.initialZoom,
-                    clustering: false,
+                    clustering: true,
                     streetViewTarget: store.streetViewCoord,
                     // Mobile também não mostra a janela de detalhes aqui.
                     detailsCard: _detailsCard(context, selected, fullController),
