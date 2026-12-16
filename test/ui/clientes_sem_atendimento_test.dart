@@ -195,7 +195,7 @@ void main() {
       expect(api.atendimentoCalls, pages.length + 1);
       expect(
         api.atendimentoParamsHistory.map((params) => params['numberPage']),
-        [for (var i = 0; i <= pages.length; i++) '$i'],
+        [for (var i = 1; i <= pages.length + 1; i++) '$i'],
       );
       expect(store.clients, hasLength(550));
     });

@@ -372,3 +372,8 @@ Correções encontradas ao conferir o retorno real de `GetClientesSemAtendimento
 - Paginação de `GetAtendimentos` ajustada para o contrato da API:
   `numberPage` inicia em `0` e `maximumRows` é enviado como `100`.
 
+## 0.1.36 — 2026-12-16
+
+- `numberPage` do `GetAtendimentos` passa a iniciar em `1` (a API rejeitava a
+  página `0` com "Número da página inválido"). `maximumRows` continua `100`.
+

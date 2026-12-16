@@ -87,7 +87,7 @@ class AtendimentoQuery {
 
   /// Parâmetros do novo endpoint `GetAtendimentos`.
   ///
-  /// A API pagina por `numberPage` (começando em zero) e `maximumRows`
+  /// A API pagina por `numberPage` (começando em um) e `maximumRows`
   /// (100 registros por página).
   Map<String, String> atendimentoParams({
     required int page,
@@ -110,7 +110,7 @@ class AtendimentoQuery {
       if (modalidade != null) 'modalidadeAtendimento': modalidade,
       'atendimento': filtro,
       'filtroAtendimento': filtro,
-      'numberPage': '$page',
+      'numberPage': '${page + 1}',
       'maximumRows': '$pageSize',
     };
   }

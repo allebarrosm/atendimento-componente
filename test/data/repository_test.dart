@@ -36,7 +36,7 @@ void main() {
       expect(
           api.lastAtendimentoParams!['dataFinal'], '2026-11-30 23:59:59.999');
       expect(api.lastAtendimentoParams!['codRepres'], '7');
-      expect(api.lastAtendimentoParams!['numberPage'], '0');
+      expect(api.lastAtendimentoParams!['numberPage'], '1');
       expect(api.lastAtendimentoParams!['maximumRows'], '100');
       expect(repository.pageSize, 100);
       expect(api.lastAtendimentoParams!['atendimento'], '0');
@@ -48,7 +48,7 @@ void main() {
 
       await repository.fetchPage(query: period, page: 1);
 
-      expect(api.lastAtendimentoParams!['numberPage'], '1');
+      expect(api.lastAtendimentoParams!['numberPage'], '2');
       expect(api.lastAtendimentoParams!['maximumRows'], '100');
     });
 
@@ -208,7 +208,7 @@ void main() {
       expect(api.atendimentoCalls, 3);
       expect(
         api.atendimentoParamsHistory.map((params) => params['numberPage']),
-        ['0', '1', '2'],
+        ['1', '2', '3'],
       );
     });
 

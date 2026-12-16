@@ -61,7 +61,7 @@ void main() {
       expect(params['modalidadeAtendimento'], '1');
       expect(params['atendimento'], '3');
       expect(params['filtroAtendimento'], '3');
-      expect(params['numberPage'], '2');
+      expect(params['numberPage'], '3');
       expect(params['maximumRows'], '100');
     });
 
@@ -74,7 +74,7 @@ void main() {
       ).serviceParams(page: 2);
 
       expect(params['tipoAtendimento'], '1');
-      expect(params['numberPage'], '2');
+      expect(params['numberPage'], '3');
       expect(params['maximumRows'], '100');
     });
 
@@ -102,7 +102,7 @@ void main() {
       expect(params['dataInicial'], '2026-11-01 00:00:00.000');
       expect(query.atendimento, AtendimentoFiltro.todosClientes);
       expect(params['atendimento'], '0');
-      expect(params['numberPage'], '0');
+      expect(params['numberPage'], '1');
       expect(params['maximumRows'], '100');
       expect(query.statisticsParams()['dataInicio'], '2026-11-01 00:00:00');
       expect(query.statisticsParams()['dataFim'], '2026-11-30 23:59:59');

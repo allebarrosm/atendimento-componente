@@ -50,7 +50,7 @@ class FakeApi implements AtendimentoApi {
       return const AtendimentoResponse.failure('falha de rede');
     }
 
-    final page = int.parse(params['numberPage'] ?? params['page'] ?? '0');
+    final page = int.parse(params['numberPage'] ?? '1') - 1;
     final pageGate = pageGates[page];
     if (pageGate != null) await pageGate.future;
     final values = page < pages.length ? pages[page] : const [];

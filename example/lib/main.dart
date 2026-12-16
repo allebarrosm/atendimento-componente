@@ -133,7 +133,7 @@ class DemoApi implements AtendimentoApi {
   Future<AtendimentoResponse> getAtendimentos(
     Map<String, String> params,
   ) async {
-    final page = int.parse(params['numberPage'] ?? params['page'] ?? '0');
+    final page = int.parse(params['numberPage'] ?? '1') - 1;
     final all = _demoJson();
     final start = page * 50;
     final values = start >= all.length
