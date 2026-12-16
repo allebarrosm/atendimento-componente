@@ -87,13 +87,11 @@ class AtendimentoQuery {
 
   /// Parâmetros do novo endpoint `GetAtendimentos`.
   ///
-  /// A API usa a paginação por página (`numberPage`/`maximumRows`, começando
-  /// em zero) e também aceita os nomes `page`/`size` (começando em um). Os
-  /// dois conjuntos são enviados para manter compatibilidade entre versões do
-  /// servidor; o endpoint ignora os parâmetros que não conhece.
+  /// A API pagina por `numberPage` (começando em zero) e `maximumRows`
+  /// (100 registros por página).
   Map<String, String> atendimentoParams({
     required int page,
-    int pageSize = 50,
+    int pageSize = 100,
   }) {
     final tipoAtendimento =
         serviceType == null ? null : (serviceType == 'Vendas' ? '0' : '1');
@@ -114,17 +112,13 @@ class AtendimentoQuery {
       'filtroAtendimento': filtro,
       'numberPage': '$page',
       'maximumRows': '$pageSize',
-      'page': '${page + 1}',
-      'size': '$pageSize',
-      'skip': '${page * pageSize}',
-      'top': '$pageSize',
     };
   }
 
   /// Mantido com o nome antigo: uma página da consulta de atendimentos.
   Map<String, String> serviceParams({
     required int page,
-    int pageSize = 50,
+    int pageSize = 100,
   }) =>
       atendimentoParams(page: page, pageSize: pageSize);
 

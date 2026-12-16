@@ -182,8 +182,8 @@ void main() {
     test('incrementa a página até retornar uma página vazia', () async {
       final rows = clientesSemAtendimentoJson();
       final pages = <List<Map<String, dynamic>>>[
-        for (var i = 0; i < rows.length; i += 50)
-          rows.sublist(i, (i + 50).clamp(0, rows.length)),
+        for (var i = 0; i < rows.length; i += 100)
+          rows.sublist(i, (i + 100).clamp(0, rows.length)),
       ];
       final api = buildApi(pages: pages);
       final store = AtendimentoStore(

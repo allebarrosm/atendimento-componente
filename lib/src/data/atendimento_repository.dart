@@ -32,7 +32,7 @@ class AtendimentoRepository {
   AtendimentoRepository(
     this.api, {
     this.geocoder,
-    this.pageSize = 50,
+    this.pageSize = 100,
     this.maxPagesPerLoad = 10,
     this.reuseWindow = const Duration(minutes: 2),
   });

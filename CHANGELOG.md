@@ -367,3 +367,8 @@ Correções encontradas ao conferir o retorno real de `GetClientesSemAtendimento
   `GetOData` e `GetClientesSemAtendimento` foram removidas do componente.
 - 109 testes.
 
+## 0.1.35 — 2026-12-16
+
+- Paginação de `GetAtendimentos` ajustada para o contrato da API:
+  `numberPage` inicia em `0` e `maximumRows` é enviado como `100`.
+
