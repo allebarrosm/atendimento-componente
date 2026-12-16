@@ -14,18 +14,10 @@ void main() {
   );
 
   group('AtendimentoRepository.fetchPage', () {
-    test('junta clientes sem atendimento na primeira página', () async {
+    test('consulta GetAtendimentos com os filtros e a página', () async {
       final api = FakeApi(
         pages: [
           [atendimentoJson(id: 1, latService: -8.05, lonService: -34.9)],
-        ],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 2,
-            situation: 'NaoVisitadoSemAgenda',
-            modality: null,
-            codePerson: '200',
-          ),
         ],
       );
       final repository = AtendimentoRepository(api);
@@ -36,24 +28,30 @@ void main() {
       );
 
       expect(result.isSuccess, isTrue);
-      expect(result.value!.services, hasLength(2));
+      expect(result.value!.services, hasLength(1));
       expect(result.value!.haveServices, isTrue);
-      expect(api.lastClientParams!['codRepres'], '7');
-      expect(api.lastClientParams!['dataInicial'], isNotNull);
-      expect(api.lastServiceParams!['top'], '50');
+      expect(api.atendimentoCalls, 1);
+      expect(
+          api.lastAtendimentoParams!['dataInicial'], '2026-11-01 00:00:00.000');
+      expect(
+          api.lastAtendimentoParams!['dataFinal'], '2026-11-30 23:59:59.999');
+      expect(api.lastAtendimentoParams!['codRepres'], '7');
+      expect(api.lastAtendimentoParams!['numberPage'], '0');
+      expect(api.lastAtendimentoParams!['maximumRows'], '50');
+      expect(api.lastAtendimentoParams!['atendimento'], '0');
     });
 
-    test('não busca clientes sem atendimento depois da 1ª página', () async {
+    test('incrementa a página enviada ao endpoint', () async {
       final api = FakeApi(pages: []);
       final repository = AtendimentoRepository(api);
 
       await repository.fetchPage(query: period, page: 1);
 
-      expect(api.lastClientParams, isNull);
-      expect(api.lastServiceParams!['skip'], '50');
+      expect(api.lastAtendimentoParams!['numberPage'], '1');
+      expect(api.lastAtendimentoParams!['page'], '2');
     });
 
-    test('não pagina clientes quando falta representante/data', () async {
+    test('envia o filtro padrão mesmo sem período', () async {
       final api = FakeApi(pages: []);
       final repository = AtendimentoRepository(api);
 
@@ -62,7 +60,8 @@ void main() {
         page: 0,
       );
 
-      expect(api.lastClientParams, isNull);
+      expect(api.atendimentoCalls, 1);
+      expect(api.lastAtendimentoParams!['atendimento'], '0');
     });
 
     test('atendimento remoto sem coordenada é deslocado do cliente', () async {
@@ -122,8 +121,7 @@ void main() {
     test('mesma entrada gera o mesmo espalhamento (determinístico)', () async {
       Future<List<String>> coords(List<Map<String, dynamic>> page) async {
         final repository = AtendimentoRepository(FakeApi(pages: [page]));
-        final result =
-            await repository.fetchPage(query: period, page: 0);
+        final result = await repository.fetchPage(query: period, page: 0);
         return result.value!.services
             .map((a) => '${a.latService},${a.lonService}')
             .toList();
@@ -138,7 +136,7 @@ void main() {
     });
 
     test('devolve erro da API', () async {
-      final api = FakeApi(failServices: true);
+      final api = FakeApi(failAtendimentos: true);
       final repository = AtendimentoRepository(api);
 
       final result = await repository.fetchPage(
@@ -151,89 +149,76 @@ void main() {
     });
   });
 
-  group('AtendimentoRepository filtro de agendamentos', () {
-    test('"Não atendidos" chama só GetClientesSemAtendimento', () async {
+  group('AtendimentoRepository filtro de atendimento', () {
+    test('envia o filtro escolhido ao GetAtendimentos', () async {
       final api = FakeApi(
         pages: [
           [atendimentoJson(id: 1)],
-        ],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 2,
-            situation: 'NaoVisitadoSemAgenda',
-            modality: null,
-          ),
         ],
       );
       final repository = AtendimentoRepository(api);
 
       final result = await repository.fetchPage(
-        query: period.copyWith(agendamentos: AgendamentosFiltro.naoAtendidos),
+        query: period.copyWith(
+          atendimento: AtendimentoFiltro.clientesNaoAtendidos,
+        ),
         page: 0,
       );
 
       expect(result.isSuccess, isTrue);
       expect(result.value!.services, hasLength(1));
-      expect(api.clientCalls, 1);
-      expect(api.serviceCalls, 0);
+      expect(api.atendimentoCalls, 1);
+      expect(api.lastAtendimentoParams!['atendimento'], '2');
     });
 
-    test('"Atendidos" chama só GetOData', () async {
-      final api = FakeApi(
-        pages: [
-          [atendimentoJson(id: 1)],
-        ],
-      );
-      final repository = AtendimentoRepository(api);
+    test('usa o novo endpoint para todas as opções do filtro', () async {
+      for (final filtro in AtendimentoFiltro.values) {
+        final api = FakeApi(pages: []);
+        final repository = AtendimentoRepository(api);
 
-      final result = await repository.fetchPage(
-        query: period.copyWith(agendamentos: AgendamentosFiltro.atendidos),
-        page: 0,
-      );
+        final result = await repository.fetchPage(
+          query: period.copyWith(atendimento: filtro),
+          page: 0,
+        );
 
-      expect(result.value!.services, hasLength(1));
-      expect(api.clientCalls, 0);
-      expect(api.serviceCalls, 1);
+        expect(result.isSuccess, isTrue);
+        expect(result.value!.services, isEmpty);
+        expect(api.atendimentoCalls, 1);
+        expect(
+          api.lastAtendimentoParams!['atendimento'],
+          filtro.value.toString(),
+        );
+      }
     });
 
-    test('"Vazio" (padrão) continua chamando os dois', () async {
-      final api = FakeApi(
-        pages: [
-          [atendimentoJson(id: 1)],
-        ],
-      );
-      final repository = AtendimentoRepository(api);
-
-      await repository.fetchPage(query: period, page: 0);
-
-      expect(api.clientCalls, 1);
-      expect(api.serviceCalls, 1);
-    });
-
-    test('"Não atendidos" não pagina depois da primeira', () async {
-      final api = FakeApi(pages: []);
-      final repository = AtendimentoRepository(api);
-
-      final result = await repository.fetchPage(
-        query: period.copyWith(agendamentos: AgendamentosFiltro.naoAtendidos),
-        page: 1,
-      );
-
-      expect(result.value!.services, isEmpty);
-      expect(api.clientCalls, 0);
-      expect(api.serviceCalls, 0);
-    });
-
-    test('erro no endpoint de clientes é devolvido no modo "Não atendidos"',
+    test('fetchFirstLoad incrementa a página até o endpoint retornar vazio',
         () async {
       final api = FakeApi(
-        clientsWithoutService: const [],
-        failClients: true,
+        pages: [
+          [atendimentoJson(id: 1)],
+          [atendimentoJson(id: 2, codePerson: '200')],
+        ],
       );
       final repository = AtendimentoRepository(api);
 
+      final result = await repository.fetchFirstLoad(period);
+
+      expect(result.value!.services, hasLength(2));
+      expect(api.atendimentoCalls, 3);
+      expect(
+        api.atendimentoParamsHistory.map((params) => params['numberPage']),
+        ['0', '1', '2'],
+      );
+    });
+
+    test('erro do endpoint é devolvido', () async {
+      final api = FakeApi(failAtendimentos: true);
+      final repository = AtendimentoRepository(api);
+
       final result = await repository.fetchPage(
-        query: period.copyWith(agendamentos: AgendamentosFiltro.naoAtendidos),
+        query: period.copyWith(
+          atendimento: AtendimentoFiltro.clientesNaoAtendidos,
+        ),
         page: 0,
       );
 

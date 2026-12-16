@@ -7,44 +7,52 @@ import 'package:atendimento/data.dart';
 class FakeApi implements AtendimentoApi {
   FakeApi({
     this.pages = const [],
-    this.clientsWithoutService = const [],
     this.statistics = const <String, dynamic>{},
     this.failStatistics = false,
-    this.failServices = false,
-    this.failClients = false,
+    this.failAtendimentos = false,
     this.failUpdate = false,
-    this.clientsGate,
+    this.atendimentosGate,
+    this.statisticsGate,
+    this.pageGates = const <int, Completer<void>>{},
   });
 
   final List<List<Map<String, dynamic>>> pages;
-  final List<Map<String, dynamic>> clientsWithoutService;
   final Map<String, dynamic> statistics;
   final bool failStatistics;
-  final bool failServices;
-  final bool failClients;
+  final bool failAtendimentos;
   final bool failUpdate;
 
-  /// Segura a resposta de "clientes sem atendimento" até ser completado
-  /// (usado para provar que os atendimentos são plotados antes).
-  final Completer<void>? clientsGate;
+  /// Segura a resposta de `GetAtendimentos` até ser completado.
+  final Completer<void>? atendimentosGate;
+
+  /// Segura a resposta de `Estatisticas` até ser completado.
+  final Completer<void>? statisticsGate;
+
+  /// Segura a resposta de uma página específica de `GetAtendimentos`.
+  final Map<int, Completer<void>> pageGates;
 
   final List<Map<String, String>> updates = [];
-  int clientCalls = 0;
-  int serviceCalls = 0;
+  final List<Map<String, String>> atendimentoParamsHistory = [];
+  int atendimentoCalls = 0;
 
-  Map<String, String>? lastServiceParams;
-  Map<String, String>? lastClientParams;
+  Map<String, String>? lastAtendimentoParams;
   Map<String, String>? lastStatisticsParams;
 
   @override
-  Future<AtendimentoResponse> getServices(Map<String, String> params) async {
-    serviceCalls++;
-    lastServiceParams = params;
-    if (failServices) {
+  Future<AtendimentoResponse> getAtendimentos(
+    Map<String, String> params,
+  ) async {
+    atendimentoCalls++;
+    lastAtendimentoParams = params;
+    atendimentoParamsHistory.add(Map<String, String>.of(params));
+    if (atendimentosGate != null) await atendimentosGate!.future;
+    if (failAtendimentos) {
       return const AtendimentoResponse.failure('falha de rede');
     }
 
-    final page = int.parse(params['skip']!) ~/ int.parse(params['top']!);
+    final page = int.parse(params['numberPage'] ?? params['page'] ?? '0');
+    final pageGate = pageGates[page];
+    if (pageGate != null) await pageGate.future;
     final values = page < pages.length ? pages[page] : const [];
     return AtendimentoResponse.ok(jsonEncode(<String, dynamic>{
       'd': {'results': values},
@@ -52,21 +60,9 @@ class FakeApi implements AtendimentoApi {
   }
 
   @override
-  Future<AtendimentoResponse> getClientsWithoutService(
-    Map<String, String> params,
-  ) async {
-    clientCalls++;
-    lastClientParams = params;
-    if (clientsGate != null) await clientsGate!.future;
-    if (failClients) {
-      return const AtendimentoResponse.failure('falha de clientes');
-    }
-    return AtendimentoResponse.ok(jsonEncode(clientsWithoutService));
-  }
-
-  @override
   Future<AtendimentoResponse> getStatistics(Map<String, String> params) async {
     lastStatisticsParams = params;
+    if (statisticsGate != null) await statisticsGate!.future;
     if (failStatistics) {
       return const AtendimentoResponse.failure('sem estatísticas');
     }

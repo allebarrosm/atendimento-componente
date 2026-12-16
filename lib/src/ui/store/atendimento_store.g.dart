@@ -201,19 +201,19 @@ mixin _$AtendimentoStore on AtendimentoStoreBase, Store {
     });
   }
 
-  late final _$agendamentosAtom =
-      Atom(name: 'AtendimentoStoreBase.agendamentos', context: context);
+  late final _$atendimentoAtom =
+      Atom(name: 'AtendimentoStoreBase.atendimento', context: context);
 
   @override
-  AgendamentosFiltro get agendamentos {
-    _$agendamentosAtom.reportRead();
-    return super.agendamentos;
+  AtendimentoFiltro get atendimento {
+    _$atendimentoAtom.reportRead();
+    return super.atendimento;
   }
 
   @override
-  set agendamentos(AgendamentosFiltro value) {
-    _$agendamentosAtom.reportWrite(value, super.agendamentos, () {
-      super.agendamentos = value;
+  set atendimento(AtendimentoFiltro value) {
+    _$atendimentoAtom.reportWrite(value, super.atendimento, () {
+      super.atendimento = value;
     });
   }
 
@@ -600,7 +600,9 @@ mixin _$AtendimentoStore on AtendimentoStoreBase, Store {
       String? clientNameValue,
       String? type,
       String? modalityValue,
-      AgendamentosFiltro? agendamentosFilter,
+      AtendimentoFiltro? atendimentoFilter,
+      AtendimentoFiltro? atendimentoFiltro,
+      AtendimentoFiltro? atendimento,
       AtendimentoFirstDataCallback? onFirstData}) {
     return _$loadAsyncAction.run(() => super.load(
         start: start,
@@ -613,7 +615,9 @@ mixin _$AtendimentoStore on AtendimentoStoreBase, Store {
         clientNameValue: clientNameValue,
         type: type,
         modalityValue: modalityValue,
-        agendamentosFilter: agendamentosFilter,
+        atendimentoFilter: atendimentoFilter,
+        atendimentoFiltro: atendimentoFiltro,
+        atendimento: atendimento,
         onFirstData: onFirstData));
   }
 
@@ -783,7 +787,7 @@ errorMessage: ${errorMessage},
 page: ${page},
 filter: ${filter},
 showClient: ${showClient},
-agendamentos: ${agendamentos},
+atendimento: ${atendimento},
 startDate: ${startDate},
 endDate: ${endDate},
 agent: ${agent},

@@ -1,4 +1,4 @@
-import 'agendamentos_filtro.dart';
+import 'atendimento_filtro.dart';
 
 /// Monta os parâmetros da API de atendimento (`LstClienteAtendimento`).
 ///
@@ -15,8 +15,9 @@ class AtendimentoQuery {
     this.client,
     this.serviceType,
     this.modality,
-    this.agendamentos = AgendamentosFiltro.todos,
-  });
+    AtendimentoFiltro atendimento = AtendimentoFiltro.todosClientes,
+    AtendimentoFiltro? atendimentoFiltro,
+  }) : atendimento = atendimentoFiltro ?? atendimento;
 
   /// Início do período (já normalizado para 00:00:00.000 local).
   final DateTime? startDate;
@@ -34,8 +35,11 @@ class AtendimentoQuery {
   /// Rótulo do filtro: `Presencial` / `Remoto`.
   final String? modality;
 
-  /// Filtro "Agendamentos" (decide quais endpoints a consulta chama).
-  final AgendamentosFiltro agendamentos;
+  /// Filtro "Atendimento" (obrigatório, com "Todos os clientes" como padrão).
+  final AtendimentoFiltro atendimento;
+
+  /// Alias usado por consumidores que preferem o nome completo.
+  AtendimentoFiltro get atendimentoFiltro => atendimento;
 
   static const String orderBy = 'dataHoraInicioAtendimento asc';
 
@@ -81,26 +85,48 @@ class AtendimentoQuery {
     return filters.join(' and ');
   }
 
-  /// Parâmetros de uma página de atendimentos.
-  Map<String, String> serviceParams({
+  /// Parâmetros do novo endpoint `GetAtendimentos`.
+  ///
+  /// A API usa a paginação por página (`numberPage`/`maximumRows`, começando
+  /// em zero) e também aceita os nomes `page`/`size` (começando em um). Os
+  /// dois conjuntos são enviados para manter compatibilidade entre versões do
+  /// servidor; o endpoint ignora os parâmetros que não conhece.
+  Map<String, String> atendimentoParams({
     required int page,
-    required int pageSize,
+    int pageSize = 50,
   }) {
-    final filter = odataFilter;
+    final tipoAtendimento =
+        serviceType == null ? null : (serviceType == 'Vendas' ? '0' : '1');
+    final modalidade =
+        modality == null ? null : (modality == 'Presencial' ? '0' : '1');
+    final filtro = atendimento.value.toString();
+
     return <String, String>{
-      if (filter.isNotEmpty) r'$filter': filter,
-      r'$orderby': orderBy,
+      if (startDate != null) 'dataInicial': startDate.toString(),
+      if (endDate != null) 'dataFinal': endDate.toString(),
+      if (supervisor != null) 'codSupervisor': supervisor!,
+      if (agent != null) 'codRepres': agent!,
+      if (agent != null) 'codRepresentante': agent!,
+      if (tipoAtendimento != null) 'tipoAtendimento': tipoAtendimento,
+      if (modalidade != null) 'modalidade': modalidade,
+      if (modalidade != null) 'modalidadeAtendimento': modalidade,
+      'atendimento': filtro,
+      'filtroAtendimento': filtro,
+      'numberPage': '$page',
+      'maximumRows': '$pageSize',
+      'page': '${page + 1}',
+      'size': '$pageSize',
       'skip': '${page * pageSize}',
       'top': '$pageSize',
     };
   }
 
-  /// Clientes sem atendimento no período (marcadores cinza).
-  Map<String, String> clientParams() => <String, String>{
-        if (agent != null) 'codRepres': agent!,
-        if (startDate != null) 'dataInicial': startDate.toString(),
-        if (endDate != null) 'dataFinal': endDate.toString(),
-      };
+  /// Mantido com o nome antigo: uma página da consulta de atendimentos.
+  Map<String, String> serviceParams({
+    required int page,
+    int pageSize = 50,
+  }) =>
+      atendimentoParams(page: page, pageSize: pageSize);
 
   /// Parâmetros do painel de estatísticas.
   Map<String, String> statisticsParams() => <String, String>{
@@ -119,7 +145,8 @@ class AtendimentoQuery {
     String? client,
     String? serviceType,
     String? modality,
-    AgendamentosFiltro? agendamentos,
+    AtendimentoFiltro? atendimento,
+    AtendimentoFiltro? atendimentoFiltro,
   }) {
     return AtendimentoQuery(
       startDate: startDate ?? this.startDate,
@@ -129,7 +156,7 @@ class AtendimentoQuery {
       client: client ?? this.client,
       serviceType: serviceType ?? this.serviceType,
       modality: modality ?? this.modality,
-      agendamentos: agendamentos ?? this.agendamentos,
+      atendimento: atendimentoFiltro ?? atendimento ?? this.atendimento,
     );
   }
 

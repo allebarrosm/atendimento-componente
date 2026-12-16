@@ -8,9 +8,9 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:latlong2/latlong.dart' as latlng;
 import 'package:mobx/mobx.dart';
 
-import '../../core/agendamentos_filtro.dart';
 import '../../core/atendimento.dart';
 import '../../core/atendimento_filter.dart';
+import '../../core/atendimento_filtro.dart';
 import '../../core/atendimento_query.dart';
 import '../../core/atendimento_situacao.dart';
 import '../../core/atendimento_statistics.dart';
@@ -107,9 +107,17 @@ abstract class AtendimentoStoreBase with Store {
   @observable
   bool showClient = false;
 
-  /// Filtro "Agendamentos" (Vazio / Atendidos / Não Atendidos).
+  /// Filtro "Atendimento" (obrigatório; "Todos os clientes" é o padrão).
   @observable
-  AgendamentosFiltro agendamentos = AgendamentosFiltro.todos;
+  AtendimentoFiltro atendimento = AtendimentoFiltro.todosClientes;
+
+  /// Alias usado por consumidores que preferem o nome completo.
+  AtendimentoFiltro get atendimentoFiltro => atendimento;
+  set atendimentoFiltro(AtendimentoFiltro value) => atendimento = value;
+
+  /// Alias no plural do filtro.
+  AtendimentoFiltro get atendimentos => atendimento;
+  set atendimentos(AtendimentoFiltro value) => atendimento = value;
 
   @observable
   DateTime? startDate;
@@ -192,21 +200,20 @@ abstract class AtendimentoStoreBase with Store {
 
   int _markerRequest = 0;
 
-  /// Último modo de "Agendamentos" que passou pelo `load` (detecção da troca).
-  AgendamentosFiltro _agendamentosCarregado = AgendamentosFiltro.todos;
+  /// Último modo do filtro "Atendimento" que passou pelo `load`.
+  AtendimentoFiltro _atendimentoCarregado = AtendimentoFiltro.todosClientes;
 
   bool get showCard => selected != null;
 
-  bool get canEditCoordinate =>
-      enableCoordinateEditing && coordinateEditing;
+  bool get canEditCoordinate => enableCoordinateEditing && coordinateEditing;
 
   /// Atendimentos exibidos na lista/grade, sem repetir o mesmo atendimento.
   ///
-  /// O `Id` do OData **não** identifica um atendimento: em
-  /// `GetClientesSemAtendimento` ele é o id do cliente (CNPJ), repetido em
-  /// todos os dias do período. Deduplicar só pelo `Id` sumia com 24 dos 25
-  /// dias de cada cliente. A chave é o atendimento em si: id + cliente +
-  /// data/hora (as duplicatas de paginação têm os três iguais).
+  /// O `Id` do OData **não** identifica um atendimento: nos retornos de
+  /// clientes ele é o id do cliente (CNPJ), repetido em todos os dias do
+  /// período. Deduplicar só pelo `Id` sumia com 24 dos 25 dias de cada
+  /// cliente. A chave é o atendimento em si: id + cliente + data/hora (as
+  /// duplicatas de paginação têm os três iguais).
   List<Atendimento> get rows {
     final seen = <String>{};
     final result = <Atendimento>[];
@@ -219,9 +226,6 @@ abstract class AtendimentoStoreBase with Store {
   }
 
   bool get hasMore {
-    // "Não atendidos" vem inteiro de uma vez (sem paginação).
-    if (agendamentos == AgendamentosFiltro.naoAtendidos) return false;
-
     final total = statistics?.grandTotal ?? 0;
     if (total <= 0) return false;
     return clients.length < total;
@@ -235,7 +239,7 @@ abstract class AtendimentoStoreBase with Store {
         client: client,
         serviceType: serviceType,
         modality: modality,
-        agendamentos: agendamentos,
+        atendimento: atendimento,
       );
 
   // ---------------------------------------------------------------- ações
@@ -245,8 +249,8 @@ abstract class AtendimentoStoreBase with Store {
   /// Cada página é plotada assim que chega. [onFirstData] é chamado quando a
   /// primeira leva já está no mapa (ou quando a carga termina sem dados), para
   /// o app fechar o "Carregando..." e deixar o usuário navegar enquanto as
-  /// demais páginas, os clientes sem atendimento e as estatísticas chegam
-  /// ([loading] continua `true` até o fim).
+  /// demais páginas e as estatísticas chegam ([loading] continua `true` até o
+  /// fim).
   @action
   Future<void> load({
     DateTime? start,
@@ -259,7 +263,9 @@ abstract class AtendimentoStoreBase with Store {
     String? clientNameValue,
     String? type,
     String? modalityValue,
-    AgendamentosFiltro? agendamentosFilter,
+    AtendimentoFiltro? atendimentoFilter,
+    AtendimentoFiltro? atendimentoFiltro,
+    AtendimentoFiltro? atendimento,
     AtendimentoFirstDataCallback? onFirstData,
   }) async {
     // Cada `load` invalida o anterior: se o usuário reaplicar o filtro com a
@@ -285,107 +291,71 @@ abstract class AtendimentoStoreBase with Store {
     clientName = clientNameValue;
     serviceType = type;
     modality = modalityValue;
-    if (agendamentosFilter != null) agendamentos = agendamentosFilter;
+    final filtroSelecionado =
+        atendimentoFilter ?? atendimentoFiltro ?? atendimento;
+    if (filtroSelecionado != null) this.atendimento = filtroSelecionado;
 
-    // O interruptor "cliente sem agenda" nasce **desmarcado**: os clientes de
-    // `GetClientesSemAtendimento` só entram no mapa/grade quando o usuário
-    // liga o interruptor ou escolhe "Não Atendidos" (aí sim a lista inteira é
-    // de clientes sem agenda, e o pacote liga o interruptor para ela não vir
-    // vazia).
+    // O interruptor "cliente sem agenda" nasce **desmarcado**. O filtro
+    // "Clientes não atendidos" pode trazer clientes sem agenda; nesse caso o
+    // interruptor é ligado para a lista não vir vazia (como era no antigo
+    // "Não Atendidos").
     //
     // A troca é medida contra o último modo **carregado** (e não contra o
-    // valor anterior do campo): o Gestão escreve `agendamentos` direto no
-    // store antes de chamar `load`, então o valor anterior já era o novo e a
-    // saída de "Não Atendidos" nunca era detectada.
-    final saiuDeNaoAtendidos =
-        _agendamentosCarregado == AgendamentosFiltro.naoAtendidos &&
-            agendamentos != AgendamentosFiltro.naoAtendidos;
-    if (agendamentos == AgendamentosFiltro.naoAtendidos) {
+    // valor anterior do campo): o app pode escrever no store antes de chamar
+    // `load`.
+    final saiuDeClientesNaoAtendidos =
+        _atendimentoCarregado == AtendimentoFiltro.clientesNaoAtendidos &&
+            this.atendimento != AtendimentoFiltro.clientesNaoAtendidos;
+    if (this.atendimento == AtendimentoFiltro.clientesNaoAtendidos) {
       if (!filter.showServices) {
         filter = filter.copyWith(showServices: true);
       }
-    } else if (saiuDeNaoAtendidos && filter.showServices) {
-      // Saiu de "Não Atendidos" (para "Vazio" ou "Atendidos"): desliga o
-      // interruptor que tinha sido ligado junto com aquele filtro.
+    } else if (saiuDeClientesNaoAtendidos && filter.showServices) {
       filter = filter.copyWith(showServices: false);
     }
-    _agendamentosCarregado = agendamentos;
+    _atendimentoCarregado = this.atendimento;
 
     loading = true;
     errorMessage = null;
     page = 0;
 
     try {
-      // Estatísticas e clientes sem atendimento correm em paralelo com os
-      // atendimentos; a tela vai sendo plotada conforme cada um chega.
+      // As estatísticas correm em paralelo com os atendimentos; a tela vai
+      // sendo plotada conforme cada página chega.
       final statsFuture = repository.fetchStatistics(query);
-
-      final wantsClients = agendamentos != AgendamentosFiltro.atendidos &&
-          query.clientParams().containsKey('dataInicial');
-      final clientsFuture = wantsClients
-          ? repository.fetchClientsWithoutService(query)
-          : null;
 
       clients.clear();
       services.clear();
       visibleClients.clear();
       haveServices = false;
 
-      if (agendamentos != AgendamentosFiltro.naoAtendidos) {
-        var finished = false;
-        while (!finished) {
-          final result = await repository.fetchPage(
-            query: query,
-            page: page,
-            // Os clientes sem atendimento entram no fim, pelo futuro acima.
-            includeClientsWithoutService: false,
-          );
-          if (stale()) return;
-          if (!result.isSuccess) {
-            _fail(result.errorMessage ?? 'Falha ao carregar atendimentos.');
-            break;
-          }
-
-          final data = result.value!;
-          haveServices = haveServices || data.haveServices;
-          clients.addAll(data.services);
-          page++;
-
-          // Plota já a página que chegou.
-          await _rebuild();
-          if (stale()) return;
-          // A primeira página já está no mapa: quem chamou pode liberar a
-          // tela (fechar o "Carregando...") enquanto o resto continua.
-          notifyFirstData();
-
-          finished = data.services.isEmpty ||
-              data.services.length < repository.pageSize ||
-              page >= repository.maxPagesPerLoad;
-        }
-      }
-
-      if (clientsFuture != null) {
-        final clientsResult = await clientsFuture;
+      var finished = false;
+      while (!finished) {
+        final result = await repository.fetchPage(query: query, page: page);
         if (stale()) return;
-        if (!clientsResult.isSuccess) {
-          if (agendamentos == AgendamentosFiltro.naoAtendidos) {
-            _fail(
-              clientsResult.errorMessage ??
-                  'Falha ao carregar os clientes não atendidos.',
-            );
-          }
-        } else {
-          clients.addAll(clientsResult.value!);
-          await _rebuild();
-          if (stale()) return;
-          notifyFirstData();
+        if (!result.isSuccess) {
+          _fail(result.errorMessage ?? 'Falha ao carregar atendimentos.');
+          break;
         }
+
+        final data = result.value!;
+        haveServices = haveServices || data.haveServices;
+        clients.addAll(data.services);
+        page++;
+
+        // Plota já a página que chegou.
+        await _rebuild();
+        if (stale()) return;
+        // A primeira página já está no mapa: quem chamou pode liberar a
+        // tela (fechar o "Carregando...") enquanto o resto continua.
+        notifyFirstData();
+
+        finished = data.services.isEmpty || page >= repository.maxPagesPerLoad;
       }
 
       final stats = await statsFuture;
       if (stale()) return;
-      statistics =
-          stats.isSuccess ? stats.value : AtendimentoStatistics.empty;
+      statistics = stats.isSuccess ? stats.value : AtendimentoStatistics.empty;
     } finally {
       if (!stale()) loading = false;
       // Sem dados (erro/vazio) também libera quem está esperando.
@@ -481,7 +451,8 @@ abstract class AtendimentoStoreBase with Store {
     editing = atendimento;
     editingAddress = null;
     final coord = atendimento.clientLocation;
-    editingCoord = coord == null ? null : LatLng(coord.latitude, coord.longitude);
+    editingCoord =
+        coord == null ? null : LatLng(coord.latitude, coord.longitude);
     selected = atendimento;
   }
 
@@ -793,7 +764,8 @@ abstract class AtendimentoStoreBase with Store {
   }
 
   /// Ícone que falhou (asset ausente, teste sem bundle) não derruba o mapa.
-  Future<BitmapDescriptor> _iconOrFallback(Future<BitmapDescriptor> icon) async {
+  Future<BitmapDescriptor> _iconOrFallback(
+      Future<BitmapDescriptor> icon) async {
     try {
       return await icon;
     } catch (_) {

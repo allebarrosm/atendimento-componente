@@ -1,6 +1,6 @@
 import 'package:atendimento/core.dart';
 
-/// JSON no formato devolvido por `LstClienteAtendimento/GetOData`.
+/// JSON no formato devolvido por `LstClienteAtendimento/GetAtendimentos`.
 Map<String, dynamic> atendimentoJson({
   int id = 1,
   String codePerson = '100',

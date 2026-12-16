@@ -7,9 +7,9 @@ import 'tipo_atendimento.dart';
 
 /// Modelo canônico de um atendimento, compartilhado por Gestão e BackOffice.
 ///
-/// O JSON é o mesmo devolvido por `LstClienteAtendimento/GetOData`. Os nomes das
-/// chaves ficam concentrados aqui: os apps mapeiam uma vez e o resto do pacote
-/// trabalha só com esta classe.
+/// O JSON é o mesmo devolvido por `LstClienteAtendimento/GetAtendimentos`. Os
+/// nomes das chaves ficam concentrados aqui: os apps mapeiam uma vez e o resto
+/// do pacote trabalha só com esta classe.
 class Atendimento {
   const Atendimento({
     required this.id,

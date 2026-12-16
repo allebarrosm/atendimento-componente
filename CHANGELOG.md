@@ -354,3 +354,16 @@ Correções encontradas ao conferir o retorno real de `GetClientesSemAtendimento
   BackOffice), mantendo as 4 colunas alinhadas e a responsividade
   (4 → 3 → 2 → 1 colunas conforme a janela diminui).
 - 106 testes.
+
+## 0.1.34 — 2026-12-16
+
+- Filtro **Agendamentos** removido e substituído pelo filtro **Atendimento**
+  com as opções "Todos os clientes" (padrão), "Clientes atendidos", "Clientes
+  não atendidos", "Agendamentos atendidos", "Agendamentos não atendidos" e
+  "Todos os agendamentos".
+- A consulta de atendimentos passou a usar apenas o novo endpoint
+  `LstClienteAtendimento/GetAtendimentos`, com os filtros como parâmetros e
+  paginação incrementando a página até o retorno vazio. As chamadas a
+  `GetOData` e `GetClientesSemAtendimento` foram removidas do componente.
+- 109 testes.
+

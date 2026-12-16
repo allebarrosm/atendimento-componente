@@ -39,14 +39,7 @@ void main() {
         pages: [
           [atendimentoJson(id: 1, codePerson: '100')],
         ],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 9,
-            codePerson: '900',
-            situation: 'NaoVisitadoSemAgenda',
-          ),
-        ],
-        clientsGate: gate,
+        statisticsGate: gate,
       );
       final store = buildStore(api);
       final firstData = Completer<void>();
@@ -58,7 +51,7 @@ void main() {
       );
       await firstData.future;
 
-      // Primeira página já plotada; clientes sem atendimento ainda chegando.
+      // Primeira página já plotada; as estatísticas ainda chegando.
       expect(store.loading, isTrue);
       expect(store.clients, hasLength(1));
       expect(store.markers, isNotEmpty);
@@ -66,7 +59,7 @@ void main() {
       gate.complete();
       await loading;
       expect(store.loading, isFalse);
-      expect(store.clients, hasLength(2));
+      expect(store.clients, hasLength(1));
     });
 
     test('carga antiga em andamento não se mistura com a nova', () async {
@@ -75,14 +68,7 @@ void main() {
         pages: [
           [atendimentoJson(id: 1, codePerson: '100')],
         ],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 9,
-            codePerson: '900',
-            situation: 'NaoVisitadoSemAgenda',
-          ),
-        ],
-        clientsGate: gate,
+        atendimentosGate: gate,
       );
       final store = buildStore(api);
 
@@ -101,8 +87,8 @@ void main() {
       await Future.wait([first, second]);
 
       expect(store.loading, isFalse);
-      // 1 atendimento + 1 cliente sem atendimento, só da segunda carga.
-      expect(store.clients, hasLength(2));
+      expect(store.clients, hasLength(1));
+      expect(store.errorMessage, isNull);
     });
 
     test('carrega páginas, estatísticas, contadores e títulos', () async {
@@ -130,7 +116,8 @@ void main() {
       );
       final store = buildStore(api);
 
-      await store.load(start: period, end: period.add(const Duration(days: 30)));
+      await store.load(
+          start: period, end: period.add(const Duration(days: 30)));
 
       expect(store.loading, isFalse);
       expect(store.clients, hasLength(3));
@@ -198,7 +185,7 @@ void main() {
     });
 
     test('erro da API vira errorMessage e não derruba a tela', () async {
-      final api = FakeApi(failServices: true);
+      final api = FakeApi(failAtendimentos: true);
       final mensagens = <String>[];
       final store = buildStore(api, onError: mensagens.add);
 
@@ -225,16 +212,34 @@ void main() {
     });
   });
 
-  group('AtendimentoStore agendamentos', () {
-    test('"Não atendidos" liga o interruptor de cliente sem agenda', () async {
+  group('AtendimentoStore filtro de atendimento', () {
+    test('padrão é "Todos os clientes" e o filtro vai para o endpoint',
+        () async {
       final api = FakeApi(
-        pages: [],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 9,
-            situation: 'NaoVisitadoSemAgenda',
-            modality: null,
-          ),
+        pages: [
+          [atendimentoJson(id: 1)],
+        ],
+      );
+      final store = buildStore(api);
+
+      await store.load(start: period);
+
+      expect(store.atendimento, AtendimentoFiltro.todosClientes);
+      expect(api.lastAtendimentoParams!['atendimento'], '0');
+      expect(api.atendimentoCalls, 2, reason: 'página 0 + página vazia');
+    });
+
+    test('"Clientes não atendidos" liga o interruptor de cliente sem agenda',
+        () async {
+      final api = FakeApi(
+        pages: [
+          [
+            atendimentoJson(
+              id: 9,
+              situation: 'NaoVisitadoSemAgenda',
+              modality: null,
+            ),
+          ],
         ],
       );
       final store = buildStore(api);
@@ -242,113 +247,117 @@ void main() {
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
 
-      expect(store.agendamentos, AgendamentosFiltro.naoAtendidos);
+      expect(store.atendimento, AtendimentoFiltro.clientesNaoAtendidos);
+      expect(api.lastAtendimentoParams!['atendimento'], '2');
       expect(store.filter.showServices, isTrue);
       expect(store.rows, hasLength(1));
-      expect(store.hasMore, isFalse);
     });
 
-    test('"Atendidos" não mexe no interruptor', () async {
+    test('"Clientes atendidos" não mexe no interruptor', () async {
       final store = buildStore(FakeApi(pages: []));
       await store.load();
       final before = store.filter.showServices;
 
-      await store.load(agendamentosFilter: AgendamentosFiltro.atendidos);
+      await store.load(
+        atendimentoFilter: AtendimentoFiltro.clientesAtendidos,
+      );
 
       expect(store.filter.showServices, before);
-      expect(store.agendamentos, AgendamentosFiltro.atendidos);
+      expect(store.atendimento, AtendimentoFiltro.clientesAtendidos);
     });
 
-    test('sair de "Não atendidos" desliga o interruptor', () async {
+    test('sair de "Clientes não atendidos" desliga o interruptor', () async {
       final api = FakeApi(
-        pages: [],
-        clientsWithoutService: [
-          atendimentoJson(id: 9, situation: 'NaoVisitadoSemAgenda'),
+        pages: [
+          [
+            atendimentoJson(id: 9, situation: 'NaoVisitadoSemAgenda'),
+          ],
         ],
       );
       final store = buildStore(api);
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
       expect(store.filter.showServices, isTrue);
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.todos,
+        atendimentoFilter: AtendimentoFiltro.todosClientes,
       );
       expect(store.filter.showServices, isFalse);
       expect(store.services, isEmpty);
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
       expect(store.filter.showServices, isTrue);
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.atendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesAtendidos,
       );
       expect(store.filter.showServices, isFalse);
     });
 
-    test('troca de modo sem passar o filtro no load (fluxo do Gestão)',
-        () async {
+    test('troca de modo sem passar o filtro no load', () async {
       final api = FakeApi(
-        pages: [],
-        clientsWithoutService: [
-          atendimentoJson(id: 9, situation: 'NaoVisitadoSemAgenda'),
+        pages: [
+          [
+            atendimentoJson(id: 9, situation: 'NaoVisitadoSemAgenda'),
+          ],
         ],
       );
       final store = buildStore(api);
 
-      // O app escreve direto no store e chama load sem agendamentosFilter.
-      store.agendamentos = AgendamentosFiltro.naoAtendidos;
+      // O app escreve direto no store e chama load sem o parâmetro.
+      store.atendimento = AtendimentoFiltro.clientesNaoAtendidos;
       await store.load(start: period, end: period);
 
       expect(store.filter.showServices, isTrue);
       expect(store.rows, hasLength(1));
 
-      store.agendamentos = AgendamentosFiltro.todos;
+      store.atendimento = AtendimentoFiltro.todosClientes;
       await store.load(start: period, end: period);
 
       expect(store.filter.showServices, isFalse);
       expect(store.rows, isEmpty);
       expect(store.clients, hasLength(1), reason: 'os dados continuam lá');
 
-      store.agendamentos = AgendamentosFiltro.naoAtendidos;
+      store.atendimento = AtendimentoFiltro.clientesNaoAtendidos;
       await store.load(start: period, end: period);
       expect(store.filter.showServices, isTrue);
 
-      store.agendamentos = AgendamentosFiltro.atendidos;
+      store.atendimento = AtendimentoFiltro.clientesAtendidos;
       await store.load(start: period, end: period);
 
       expect(store.filter.showServices, isFalse);
       expect(store.rows, isEmpty);
     });
 
-    test('clientes sem atendimento (id 0) não são deduplicados', () async {
+    test('clientes com o mesmo id não são deduplicados por pessoa', () async {
       final api = FakeApi(
-        pages: [],
-        clientsWithoutService: [
-          atendimentoJson(id: 0, situation: 'NaoVisitadoSemAgenda'),
-          atendimentoJson(
-            id: 0,
-            codePerson: '200',
-            situation: 'NaoVisitadoSemAgenda',
-          ),
+        pages: [
+          [
+            atendimentoJson(id: 0, situation: 'NaoVisitadoSemAgenda'),
+            atendimentoJson(
+              id: 0,
+              codePerson: '200',
+              situation: 'NaoVisitadoSemAgenda',
+            ),
+          ],
         ],
       );
       final store = buildStore(api);
 
       await store.load(
         start: period,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
 
       expect(store.rows, hasLength(2));
@@ -356,20 +365,14 @@ void main() {
   });
 
   group('AtendimentoStore carregamento progressivo', () {
-    test('plota os atendimentos antes de chegarem os clientes', () async {
+    test('plota cada página antes de a próxima chegar', () async {
       final gate = Completer<void>();
       final api = FakeApi(
         pages: [
           [atendimentoJson(id: 1)],
+          [atendimentoJson(id: 2, codePerson: '200')],
         ],
-        clientsWithoutService: [
-          atendimentoJson(
-            id: 2,
-            codePerson: '200',
-            situation: 'VisitadoSemAgenda',
-          ),
-        ],
-        clientsGate: gate,
+        pageGates: {1: gate},
       );
       final store = buildStore(api);
 
@@ -378,7 +381,7 @@ void main() {
       // Dá tempo de a 1ª página chegar e ser plotada.
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(store.loading, isTrue);
-      expect(store.rows, hasLength(1), reason: 'só os atendimentos já vieram');
+      expect(store.rows, hasLength(1), reason: 'só a 1ª página já veio');
 
       gate.complete();
       await loading;
@@ -595,8 +598,7 @@ void main() {
       final blue = await store.markerFactory.coordinateIcon;
 
       Marker cliente() => store.markers.firstWhere(
-            (marker) =>
-                marker.markerId.value.startsWith('VisitadoComAgenda_'),
+            (marker) => marker.markerId.value.startsWith('VisitadoComAgenda_'),
           );
 
       cliente().onDragStart!(cliente().position);
@@ -619,8 +621,7 @@ void main() {
       await store.load();
 
       Marker cliente() => store.markers.firstWhere(
-            (marker) =>
-                marker.markerId.value.startsWith('VisitadoComAgenda_'),
+            (marker) => marker.markerId.value.startsWith('VisitadoComAgenda_'),
           );
 
       expect(cliente().draggable, isFalse);

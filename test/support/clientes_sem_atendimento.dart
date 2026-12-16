@@ -1,5 +1,4 @@
-/// Recorte fiel do retorno de
-/// `LstClienteAtendimento/GetClientesSemAtendimento` usado para investigar
+/// Recorte fiel do retorno de clientes sem atendimento usado para investigar
 /// "todos os clientes estão sendo plotados?".
 ///
 /// São 22 clientes reais repetidos em 25 dias (01/11 a 25/11/2026) = 550

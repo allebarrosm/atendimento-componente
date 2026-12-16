@@ -3,20 +3,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/clientes_sem_atendimento.dart';
 import '../support/fake_api.dart';
-import '../support/fixtures.dart';
 
-/// Testes com o retorno real de `GetClientesSemAtendimento`: 22 clientes
-/// repetidos em 25 dias (550 linhas), todos `NaoVisitadoSemAgenda`, sem
-/// modalidade e sem coordenada de atendimento.
+/// Testes com o retorno real de clientes sem atendimento (22 clientes
+/// repetidos em 25 dias = 550 linhas, todos `NaoVisitadoSemAgenda`), agora
+/// devolvido pelo novo endpoint `GetAtendimentos`.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final inicio = DateTime(2026, 11, 1);
   final fim = DateTime(2026, 11, 25);
 
-  FakeApi buildApi() => FakeApi(
-        pages: const [],
-        clientsWithoutService: clientesSemAtendimentoJson(),
+  FakeApi buildApi({List<List<Map<String, dynamic>>>? pages}) => FakeApi(
+        pages: pages ?? [clientesSemAtendimentoJson()],
         statistics: const <String, dynamic>{'TotalGeral': 0},
       );
 
@@ -37,28 +35,32 @@ void main() {
     expect(rows.every((row) => row['LatitudeAtendimento'] == null), isTrue);
   });
 
-  test('o repositório mantém as 550 linhas com coordenada do cliente', () async {
+  test('o repositório mantém as 550 linhas com coordenada do cliente',
+      () async {
     final api = buildApi();
     final repository = AtendimentoRepository(api);
 
-    final result = await repository.fetchClientsWithoutService(
-      AtendimentoQuery(startDate: inicio, endDate: fim),
+    final result = await repository.fetchPage(
+      query: AtendimentoQuery(startDate: inicio, endDate: fim),
+      page: 0,
     );
 
     expect(result.isSuccess, isTrue);
-    expect(result.value, hasLength(550));
+    expect(result.value!.services, hasLength(550));
     expect(
-      result.value!.every((atendimento) => atendimento.hasValidClientCoord),
+      result.value!.services
+          .every((atendimento) => atendimento.hasValidClientCoord),
       isTrue,
       reason: 'a coordenada vem com espaços no fim da string',
     );
     expect(
-      result.value!.every((atendimento) => atendimento.hasValidServiceCoord),
+      result.value!.services
+          .every((atendimento) => atendimento.hasValidServiceCoord),
       isFalse,
     );
   });
 
-  group('"Vazio" (Agendamentos = todos)', () {
+  group('"Todos os clientes" (padrão)', () {
     late FakeApi api;
     late AtendimentoStore store;
 
@@ -68,9 +70,10 @@ void main() {
       await store.load(start: inicio, end: fim);
     });
 
-    test('chama os dois endpoints', () {
-      expect(api.clientCalls, 1);
-      expect(api.serviceCalls, 1);
+    test('chama só o novo endpoint GetAtendimentos', () {
+      expect(api.atendimentoCalls, 2, reason: 'página 0 + página vazia');
+      expect(store.atendimento, AtendimentoFiltro.todosClientes);
+      expect(api.lastAtendimentoParams!['atendimento'], '0');
     });
 
     test('"cliente sem agenda" nasce desmarcado e nada dessas linhas é plotado',
@@ -88,7 +91,6 @@ void main() {
       expect(store.filter.showServices, isTrue);
       expect(store.services, hasLength(550));
       expect(store.rows, hasLength(550));
-      expect(store.filter.showServices, isTrue);
     });
 
     test('plota um pino por cliente (22), não um por dia', () async {
@@ -134,106 +136,68 @@ void main() {
     });
   });
 
-  group('"Não Atendidos"', () {
-    test('usa só GetClientesSemAtendimento e mostra as 550 linhas', () async {
+  group('"Clientes não atendidos"', () {
+    test('liga o interruptor e mostra as 550 linhas', () async {
       final api = buildApi();
       final store = buildStore(api);
 
       await store.load(
         start: inicio,
         end: fim,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
 
-      expect(api.clientCalls, 1);
-      expect(api.serviceCalls, 0);
+      expect(api.lastAtendimentoParams!['atendimento'], '2');
       expect(store.clients, hasLength(550));
       expect(store.rows, hasLength(550));
       expect(store.markers, hasLength(22));
-      expect(store.hasMore, isFalse);
+      expect(store.filter.showServices, isTrue);
     });
 
-    test('trocar para "Vazio" ou "Atendidos" desmarca o interruptor', () async {
+    test('trocar para outro filtro desmarca o interruptor', () async {
       final api = buildApi();
       final store = buildStore(api);
 
       await store.load(
         start: inicio,
         end: fim,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
+        atendimentoFilter: AtendimentoFiltro.clientesNaoAtendidos,
       );
       expect(store.filter.showServices, isTrue);
 
       await store.load(
         start: inicio,
         end: fim,
-        agendamentosFilter: AgendamentosFiltro.todos,
+        atendimentoFilter: AtendimentoFiltro.todosClientes,
       );
 
       expect(store.filter.showServices, isFalse);
       expect(store.rows, isEmpty);
       expect(store.markers, isEmpty);
       expect(store.clients, hasLength(550), reason: 'os dados continuam lá');
-
-      await store.load(
-        start: inicio,
-        end: fim,
-        agendamentosFilter: AgendamentosFiltro.naoAtendidos,
-      );
-      expect(store.filter.showServices, isTrue);
-
-      await store.load(
-        start: inicio,
-        end: fim,
-        agendamentosFilter: AgendamentosFiltro.atendidos,
-      );
-
-      expect(store.filter.showServices, isFalse);
-      expect(store.rows, isEmpty);
     });
   });
 
-  group('"Vazio" com atendimentos e clientes sem atendimento juntos', () {
-    test('soma as duas listas quando o interruptor é ligado', () async {
-      final api = FakeApi(
-        pages: [
-          [atendimentoJson(id: 1, codePerson: '999')],
-        ],
-        clientsWithoutService: clientesSemAtendimentoJson(),
-        statistics: const <String, dynamic>{'TotalGeral': 1},
+  group('paginação do novo endpoint', () {
+    test('incrementa a página até retornar uma página vazia', () async {
+      final rows = clientesSemAtendimentoJson();
+      final pages = <List<Map<String, dynamic>>>[
+        for (var i = 0; i < rows.length; i += 50)
+          rows.sublist(i, (i + 50).clamp(0, rows.length)),
+      ];
+      final api = buildApi(pages: pages);
+      final store = AtendimentoStore(
+        repository: AtendimentoRepository(api, maxPagesPerLoad: 20),
       );
-      final store = buildStore(api);
 
       await store.load(start: inicio, end: fim);
 
-      // Desmarcado, só o atendimento aparece.
-      expect(store.rows, hasLength(1));
-      expect(store.markers, hasLength(1));
-
-      await store.setFilterSwitch(3, true);
-
-      expect(store.rows, hasLength(551));
-      // 22 clientes sem atendimento + o cliente do atendimento.
-      expect(store.markers, hasLength(23));
-    });
-  });
-
-  group('"Atendidos"', () {
-    test('não chama o endpoint de clientes e não plota nada', () async {
-      final api = buildApi();
-      final store = buildStore(api);
-
-      await store.load(
-        start: inicio,
-        end: fim,
-        agendamentosFilter: AgendamentosFiltro.atendidos,
+      expect(api.atendimentoCalls, pages.length + 1);
+      expect(
+        api.atendimentoParamsHistory.map((params) => params['numberPage']),
+        [for (var i = 0; i <= pages.length; i++) '$i'],
       );
-
-      expect(api.clientCalls, 0);
-      expect(store.clients, isEmpty);
-      expect(store.rows, isEmpty);
-      expect(store.markers, isEmpty);
-      expect(store.loading, isFalse);
+      expect(store.clients, hasLength(550));
     });
   });
 }

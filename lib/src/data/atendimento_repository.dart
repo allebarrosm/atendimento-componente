@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:roteiro/core.dart' show GeoPoint;
 
-import '../core/agendamentos_filtro.dart';
 import '../core/atendimento.dart';
 import '../core/atendimento_query.dart';
 import '../core/atendimento_statistics.dart';
@@ -48,84 +47,30 @@ class AtendimentoRepository {
   /// Limite de páginas do primeiro carregamento (evita loop infinito).
   final int maxPagesPerLoad;
 
-  /// Por quanto tempo o resultado de estatísticas e de clientes sem
-  /// atendimento é reaproveitado quando os parâmetros **dessas** consultas não
-  /// mudaram (ex.: só trocou tipo, modalidade ou "Agendamentos").
+  /// Por quanto tempo o resultado de estatísticas é reaproveitado quando os
+  /// parâmetros dessa consulta não mudaram.
   final Duration reuseWindow;
 
   final _ParamsCache<AtendimentoResult<AtendimentoStatistics>> _statsCache =
       _ParamsCache();
-  final _ParamsCache<AtendimentoResult<List<Atendimento>>> _clientsCache =
-      _ParamsCache();
 
-  /// Carrega uma página e devolve os atendimentos prontos para o mapa.
-  ///
-  /// Na primeira página também busca os clientes sem atendimento do período,
-  /// como os apps fazem hoje (marcadores cinza).
+  /// Carrega uma página do novo endpoint `GetAtendimentos` e devolve os
+  /// atendimentos prontos para o mapa.
   Future<AtendimentoResult<AtendimentoPage>> fetchPage({
     required AtendimentoQuery query,
     required int page,
-    bool includeClientsWithoutService = true,
   }) async {
-    final onlyNotAttended =
-        query.agendamentos == AgendamentosFiltro.naoAtendidos;
-    final onlyAttended = query.agendamentos == AgendamentosFiltro.atendidos;
-
-    // "Não atendidos" é uma consulta única: o endpoint devolve a lista toda e
-    // não entende `skip`/`top`. A partir da 2ª página não há mais nada.
-    if (onlyNotAttended && page > 0) {
-      return const AtendimentoResult.success(AtendimentoPage.empty);
+    final response = await api.getAtendimentos(
+      query.atendimentoParams(page: page, pageSize: pageSize),
+    );
+    if (!response.success) {
+      return AtendimentoResult.error(
+        response.errorMessage ?? 'Não foi possível carregar os atendimentos.',
+      );
     }
 
-    final raw = <Map<String, dynamic>>[];
-    var haveServices = false;
-
-    // Basta o período: o representante é opcional na consulta (e o filtro
-    // "Agendamentos" precisa dessa chamada também no modo "Vazio").
-    final canCallClients = query.clientParams().containsKey('dataInicial');
-
-    final callClients = page == 0 &&
-        !onlyAttended &&
-        canCallClients &&
-        (includeClientsWithoutService || onlyNotAttended);
-
-    // As duas chamadas saem juntas: o tempo total passa a ser o da mais lenta
-    // (o endpoint de clientes sem atendimento costuma ser a mais demorada).
-    final clientsFuture =
-        callClients ? api.getClientsWithoutService(query.clientParams()) : null;
-    final servicesFuture = !onlyNotAttended
-        ? api.getServices(query.serviceParams(page: page, pageSize: pageSize))
-        : null;
-
-    final clientsResponse = clientsFuture == null ? null : await clientsFuture;
-    final servicesResponse =
-        servicesFuture == null ? null : await servicesFuture;
-
-    if (clientsResponse != null) {
-      if (!clientsResponse.success && onlyNotAttended) {
-        return AtendimentoResult.error(
-          clientsResponse.errorMessage ??
-              'Não foi possível carregar os clientes não atendidos.',
-        );
-      }
-      if (clientsResponse.success && clientsResponse.body != null) {
-        raw.addAll(_decodeList(clientsResponse.body!));
-      }
-    }
-
-    if (servicesResponse != null) {
-      if (!servicesResponse.success) {
-        return AtendimentoResult.error(
-          servicesResponse.errorMessage ??
-              'Não foi possível carregar os atendimentos.',
-        );
-      }
-
-      final servicesJson = _decodeList(servicesResponse.body ?? '');
-      if (servicesJson.isNotEmpty) haveServices = true;
-      raw.addAll(servicesJson);
-    }
-
+    final raw = _decodeList(response.body ?? '');
+    var haveServices = raw.isNotEmpty;
     final parsed = <Atendimento>[];
     for (final json in raw) {
       final atendimento = Atendimento.fromJson(json);
@@ -145,40 +90,10 @@ class AtendimentoRepository {
     );
   }
 
-  /// Busca só os clientes que deveriam ter sido atendidos e não foram.
-  ///
-  /// É a chamada mais demorada da consulta; fica pública para o store disparar
-  /// em paralelo com os atendimentos e plotar cada parte assim que chega.
-  Future<AtendimentoResult<List<Atendimento>>> fetchClientsWithoutService(
-    AtendimentoQuery query,
-  ) {
-    final params = query.clientParams();
-    return _clientsCache.get(
-      params,
-      reuseWindow,
-      () => _fetchClientsWithoutService(params),
-    );
-  }
-
-  Future<AtendimentoResult<List<Atendimento>>> _fetchClientsWithoutService(
-    Map<String, String> params,
-  ) async {
-    final response = await api.getClientsWithoutService(params);
-    if (!response.success) {
-      return AtendimentoResult.error(
-        response.errorMessage ??
-            'Não foi possível carregar os clientes não atendidos.',
-      );
-    }
-
-    final result = await _prepareAll([
-      for (final json in _decodeList(response.body ?? ''))
-        Atendimento.fromJson(json),
-    ]);
-    return AtendimentoResult.success(result);
-  }
-
   /// Busca várias páginas de uma vez (primeiro carregamento).
+  ///
+  /// O endpoint é paginado: incrementa a página até que ele não devolva mais
+  /// nenhum registro.
   Future<AtendimentoResult<AtendimentoPage>> fetchFirstLoad(
     AtendimentoQuery query,
   ) async {
@@ -196,8 +111,6 @@ class AtendimentoRepository {
 
       all.addAll(current.services);
       page++;
-
-      if (current.services.length < pageSize) break;
     }
 
     return AtendimentoResult.success(
@@ -270,7 +183,6 @@ class AtendimentoRepository {
       );
     }
     // A coordenada mudou: não reaproveitar resultados com a posição antiga.
-    _clientsCache.clear();
     _resolvedCoordinates
         .removeWhere((key, _) => key.startsWith('$codePerson|'));
     return const AtendimentoResult.success(true);
@@ -293,9 +205,9 @@ class AtendimentoRepository {
   }
 
   /// Coordenada já resolvida por cliente+endereço nesta sessão (inclusive
-  /// falhas, guardadas como `null`). "Clientes sem atendimento" repete o mesmo
-  /// cliente em cada dia do período; sem isso cada repetição geocodificava e
-  /// gravava a coordenada de novo, e cada recarga refazia tudo.
+  /// falhas, guardadas como `null`). O mesmo cliente pode repetir em vários
+  /// dias do período; sem isso cada repetição geocodificava e gravava a
+  /// coordenada de novo, e cada recarga refazia tudo.
   final Map<String, Future<GeoPoint?>> _resolvedCoordinates =
       <String, Future<GeoPoint?>>{};
 

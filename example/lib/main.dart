@@ -33,7 +33,8 @@ class _AtendimentoDemoPageState extends State<AtendimentoDemoPage> {
   late final AtendimentoStore _store = AtendimentoStore(
     repository: AtendimentoRepository(DemoApi()),
     // A alteração de coordenada só existe no Web.
-    enableCoordinateEditing: AtendimentoLayout.platform == AtendimentoLayout.web,
+    enableCoordinateEditing:
+        AtendimentoLayout.platform == AtendimentoLayout.web,
     onError: _showSnack,
   );
 
@@ -93,9 +94,8 @@ class _AtendimentoDemoPageState extends State<AtendimentoDemoPage> {
               _layout == AtendimentoLayout.web,
             ],
             onPressed: (index) => setState(
-              () => _layout = index == 0
-                  ? AtendimentoLayout.mobile
-                  : AtendimentoLayout.web,
+              () => _layout =
+                  index == 0 ? AtendimentoLayout.mobile : AtendimentoLayout.web,
             ),
             children: const [
               Padding(
@@ -130,8 +130,10 @@ class _AtendimentoDemoPageState extends State<AtendimentoDemoPage> {
 /// API de demonstração: 30 clientes em Recife com situações variadas.
 class DemoApi implements AtendimentoApi {
   @override
-  Future<AtendimentoResponse> getServices(Map<String, String> params) async {
-    final page = int.parse(params['skip']!) ~/ int.parse(params['top']!);
+  Future<AtendimentoResponse> getAtendimentos(
+    Map<String, String> params,
+  ) async {
+    final page = int.parse(params['numberPage'] ?? params['page'] ?? '0');
     final all = _demoJson();
     final start = page * 50;
     final values = start >= all.length
@@ -143,14 +145,6 @@ class DemoApi implements AtendimentoApi {
       }),
     );
   }
-
-  @override
-  Future<AtendimentoResponse> getClientsWithoutService(
-    Map<String, String> params,
-  ) async =>
-      AtendimentoResponse.ok(
-        jsonEncode(_demoJson(onlyWithoutService: true)),
-      );
 
   @override
   Future<AtendimentoResponse> getStatistics(Map<String, String> params) async =>

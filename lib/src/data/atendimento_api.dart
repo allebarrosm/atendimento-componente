@@ -30,13 +30,8 @@ class AtendimentoResponse {
 /// pacote não conhece token, base URL nem OData: só recebe os parâmetros já
 /// montados por `AtendimentoQuery`.
 abstract class AtendimentoApi {
-  /// `GET /api/LstClienteAtendimento/GetOData`.
-  Future<AtendimentoResponse> getServices(Map<String, String> params);
-
-  /// `GET /api/LstClienteAtendimento/GetClientesSemAtendimento`.
-  Future<AtendimentoResponse> getClientsWithoutService(
-    Map<String, String> params,
-  );
+  /// `GET /api/LstClienteAtendimento/GetAtendimentos`.
+  Future<AtendimentoResponse> getAtendimentos(Map<String, String> params);
 
   /// `GET /api/LstAtendimento/Estatisticas`.
   Future<AtendimentoResponse> getStatistics(Map<String, String> params);

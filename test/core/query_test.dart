@@ -40,16 +40,46 @@ void main() {
       expect(query.odataFilter, "CodPessoa eq 'D''AVILA'");
     });
 
-    test(r'serviceParams usa $filter/$orderby/skip/top', () {
+    test('atendimentoParams envia os filtros e a paginação', () {
+      final params = AtendimentoQuery(
+        startDate: start,
+        endDate: end,
+        supervisor: '3',
+        agent: '7',
+        serviceType: 'Não Vendas',
+        modality: 'Remoto',
+        atendimento: AtendimentoFiltro.agendamentosAtendidos,
+      ).atendimentoParams(page: 2, pageSize: 50);
+
+      expect(params['dataInicial'], '2026-11-01 00:00:00.000');
+      expect(params['dataFinal'], '2026-11-30 23:59:59.999');
+      expect(params['codSupervisor'], '3');
+      expect(params['codRepres'], '7');
+      expect(params['codRepresentante'], '7');
+      expect(params['tipoAtendimento'], '1');
+      expect(params['modalidade'], '1');
+      expect(params['modalidadeAtendimento'], '1');
+      expect(params['atendimento'], '3');
+      expect(params['filtroAtendimento'], '3');
+      expect(params['numberPage'], '2');
+      expect(params['maximumRows'], '50');
+      expect(params['page'], '3');
+      expect(params['size'], '50');
+      expect(params['skip'], '100');
+      expect(params['top'], '50');
+    });
+
+    test(
+        'serviceParams mantém o nome antigo apontando para os novos parâmetros',
+        () {
       final params = AtendimentoQuery(
         startDate: start,
         serviceType: 'Não Vendas',
       ).serviceParams(page: 2, pageSize: 50);
 
-      expect(params[r'$filter'], contains('TipoAtendimento eq 1'));
-      expect(params[r'$orderby'], 'dataHoraInicioAtendimento asc');
-      expect(params['skip'], '100');
-      expect(params['top'], '50');
+      expect(params['tipoAtendimento'], '1');
+      expect(params['numberPage'], '2');
+      expect(params['maximumRows'], '50');
     });
 
     test('serviceType/modalidade por rótulo', () {
@@ -62,7 +92,7 @@ void main() {
       expect(naoVenda, contains("ModalidadeAtendimento eq '1'"));
     });
 
-    test('clientParams e statisticsParams', () {
+    test('período, representante e estatísticas', () {
       final query = AtendimentoQuery(
         startDate: start,
         endDate: end,
@@ -71,8 +101,11 @@ void main() {
         client: '100',
       );
 
-      expect(query.clientParams()['codRepres'], '7');
-      expect(query.clientParams()['dataInicial'], '2026-11-01 00:00:00.000');
+      final params = query.atendimentoParams(page: 0);
+      expect(params['codRepres'], '7');
+      expect(params['dataInicial'], '2026-11-01 00:00:00.000');
+      expect(query.atendimento, AtendimentoFiltro.todosClientes);
+      expect(params['atendimento'], '0');
       expect(query.statisticsParams()['dataInicio'], '2026-11-01 00:00:00');
       expect(query.statisticsParams()['dataFim'], '2026-11-30 23:59:59');
       expect(query.statisticsParams()['codRepresentante'], '7');
@@ -80,8 +113,31 @@ void main() {
       expect(query.statisticsParams()['codCliente'], '100');
     });
 
+    test('filtro "Atendimento" tem as seis opções na ordem', () {
+      expect(
+        AtendimentoFiltro.values.map((value) => value.label),
+        [
+          'Todos os clientes',
+          'Clientes atendidos',
+          'Clientes não atendidos',
+          'Agendamentos atendidos',
+          'Agendamentos não atendidos',
+          'Todos os agendamentos',
+        ],
+      );
+      expect(
+        AtendimentoFiltro.fromLabel('Agendamentos não atendidos'),
+        AtendimentoFiltro.agendamentosNaoAtendidos,
+      );
+      expect(
+        AtendimentoFiltro.fromLabel(null),
+        AtendimentoFiltro.todosClientes,
+      );
+    });
+
     test('startOfDay e endOfDay normalizam o período', () {
-      final inicio = AtendimentoQuery.startOfDay(DateTime(2026, 11, 25, 15, 20));
+      final inicio =
+          AtendimentoQuery.startOfDay(DateTime(2026, 11, 25, 15, 20));
       final fim = AtendimentoQuery.endOfDay(DateTime(2026, 11, 25, 15, 20));
 
       expect(inicio, DateTime(2026, 11, 25));
