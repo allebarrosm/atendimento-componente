@@ -377,3 +377,12 @@ Correções encontradas ao conferir o retorno real de `GetClientesSemAtendimento
 - `numberPage` do `GetAtendimentos` passa a iniciar em `1` (a API rejeitava a
   página `0` com "Número da página inválido"). `maximumRows` continua `100`.
 
+## 0.1.37 — 2026-12-28
+
+- Páginas em paralelo: novo parâmetro `parallelPages` (padrão 3) no
+  `AtendimentoStore`. A primeira página é pedida sozinha; se vier cheia, até
+  3 são pedidas ao mesmo tempo e entregues ao mapa na ordem.
+  `parallelPages: 1` mantém o comportamento antigo.
+- Estatísticas aparecem assim que chegam, sem esperar a última página.
+  Durante a carga `statistics` fica `null`.
+- `roteiro` atualizado para 0.2.3 (sair da tela cheia por botão ou Esc).

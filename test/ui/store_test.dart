@@ -19,6 +19,7 @@ void main() {
     GeoPoint? geocoded,
     void Function(String)? onError,
     int maxPagesPerLoad = 10,
+    int parallelPages = 3,
   }) {
     final repository = AtendimentoRepository(
       api,
@@ -29,6 +30,7 @@ void main() {
       repository: repository,
       enableCoordinateEditing: enableCoordinateEditing,
       onError: onError,
+      parallelPages: parallelPages,
     );
   }
 
@@ -226,7 +228,9 @@ void main() {
 
       expect(store.atendimento, AtendimentoFiltro.todosClientes);
       expect(api.lastAtendimentoParams!['atendimento'], '0');
+      // A página 0 não veio cheia: nada é pedido em paralelo.
       expect(api.atendimentoCalls, 2, reason: 'página 0 + página vazia');
+      expect(store.rows, hasLength(1));
     });
 
     test('"Clientes não atendidos" liga o interruptor de cliente sem agenda',
@@ -387,6 +391,72 @@ void main() {
       await loading;
 
       expect(store.rows, hasLength(2));
+    });
+  });
+
+  group('AtendimentoStore páginas em paralelo', () {
+    test('uma página por vez faz só os pedidos necessários', () async {
+      final api = FakeApi(pages: [
+        [atendimentoJson(id: 1)],
+      ]);
+      final store = buildStore(api, parallelPages: 1);
+
+      await store.load(start: period);
+
+      expect(api.atendimentoCalls, 2, reason: 'página 0 + página vazia');
+    });
+
+    test('depois de uma página cheia pede as próximas juntas, na ordem',
+        () async {
+      final gate = Completer<void>();
+      final api = FakeApi(
+        pages: [
+          [atendimentoJson(id: 1, codePerson: '100')],
+          [atendimentoJson(id: 2, codePerson: '200')],
+          [atendimentoJson(id: 3, codePerson: '300')],
+          [atendimentoJson(id: 4, codePerson: '400')],
+        ],
+        // A página 1 é a última a responder.
+        pageGates: {1: gate},
+      );
+      final repository =
+          AtendimentoRepository(api, pageSize: 1, maxPagesPerLoad: 10);
+      final store =
+          AtendimentoStore(repository: repository, parallelPages: 3);
+
+      final loading = store.load(start: period);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      // Página 0 cheia → 1, 2 e 3 pedidas juntas; 2 e 3 esperam a 1.
+      expect(api.atendimentoCalls, 4);
+      expect(store.clients.map((a) => a.id).toList(), [1]);
+
+      gate.complete();
+      await loading;
+
+      expect(store.clients.map((a) => a.id).toList(), [1, 2, 3, 4]);
+      expect(store.loading, isFalse);
+    });
+
+    test('totais aparecem antes da última página', () async {
+      final gate = Completer<void>();
+      final api = FakeApi(
+        pages: [
+          [atendimentoJson(id: 1)],
+        ],
+        statistics: const {'TotalGeral': 7},
+        pageGates: {1: gate},
+      );
+      final store = buildStore(api);
+
+      final loading = store.load(start: period);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(store.loading, isTrue);
+      expect(store.statistics, isNotNull);
+
+      gate.complete();
+      await loading;
     });
   });
 

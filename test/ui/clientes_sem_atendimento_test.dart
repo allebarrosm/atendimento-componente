@@ -18,8 +18,10 @@ void main() {
         statistics: const <String, dynamic>{'TotalGeral': 0},
       );
 
+  // Uma página por vez: estes testes conferem a sequência exata de pedidos.
   AtendimentoStore buildStore(FakeApi api) => AtendimentoStore(
         repository: AtendimentoRepository(api),
+        parallelPages: 1,
       );
 
   test('a fixture tem as 550 linhas e as coordenadas com espaço no fim', () {
@@ -188,6 +190,7 @@ void main() {
       final api = buildApi(pages: pages);
       final store = AtendimentoStore(
         repository: AtendimentoRepository(api, maxPagesPerLoad: 20),
+        parallelPages: 1,
       );
 
       await store.load(start: inicio, end: fim);
