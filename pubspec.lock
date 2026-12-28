@@ -549,11 +549,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "97d4f72043d8a413673e1817a5e76b4a85fb24ab"
-      resolved-ref: "97d4f72043d8a413673e1817a5e76b4a85fb24ab"
+      ref: "91abac30a0102e0272cfe8095a7196d76d12cd2b"
+      resolved-ref: "91abac30a0102e0272cfe8095a7196d76d12cd2b"
       url: "https://github.com/allebarrosm/roteiro-componente"
     source: git
-    version: "0.2.2"
+    version: "0.2.3"
   sanitize_html:
     dependency: transitive
     description:

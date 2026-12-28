@@ -15,7 +15,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.1.33"
+    version: "0.1.37"
   boolean_selector:
     dependency: transitive
     description:
@@ -348,11 +348,11 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: b856e1196c30e5f9c17a60649ef7140eb0dbea5a
-      resolved-ref: b856e1196c30e5f9c17a60649ef7140eb0dbea5a
+      ref: "91abac30a0102e0272cfe8095a7196d76d12cd2b"
+      resolved-ref: "91abac30a0102e0272cfe8095a7196d76d12cd2b"
       url: "https://github.com/allebarrosm/roteiro-componente"
     source: git
-    version: "0.2.2"
+    version: "0.2.3"
   sanitize_html:
     dependency: transitive
     description:

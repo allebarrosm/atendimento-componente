@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import '../../core/atendimento_filtro.dart';
 import '../../core/atendimento_query.dart';
 import '../../core/atendimento_situacao.dart';
 import '../../core/atendimento_statistics.dart';
+import '../../data/atendimento_api.dart';
 import '../../data/atendimento_repository.dart';
 import 'atendimento_marker_factory.dart';
 import 'atendimento_title_factory.dart';
@@ -39,6 +41,7 @@ abstract class AtendimentoStoreBase with Store {
     this.onError,
     AtendimentoMarkerFactory? markerFactory,
     this.titleFactory = const AtendimentoTitleFactory(),
+    this.parallelPages = 3,
   })  : markerFactory = markerFactory ??
             AtendimentoMarkerFactory(
               // No mobile: cliente 66px e atendimento 50px (em pixels do
@@ -52,6 +55,14 @@ abstract class AtendimentoStoreBase with Store {
         coordinateEditing = false;
 
   final AtendimentoRepository repository;
+
+  /// Quantas páginas de [load] são pedidas ao servidor ao mesmo tempo.
+  ///
+  /// O tempo de cada página é quase todo espera do servidor; pedir algumas
+  /// juntas reduz o tempo total. As páginas continuam sendo entregues ao
+  /// mapa na ordem (a numeração dos títulos depende dela). Use 1 para o
+  /// comportamento antigo, uma página por vez.
+  final int parallelPages;
 
   /// Habilita o modo de alteração de coordenada (somente Web).
   final bool enableCoordinateEditing;
@@ -323,34 +334,82 @@ abstract class AtendimentoStoreBase with Store {
       // As estatísticas correm em paralelo com os atendimentos; a tela vai
       // sendo plotada conforme cada página chega.
       final statsFuture = repository.fetchStatistics(query);
+      // Os totais aparecem assim que chegam, sem esperar a última página.
+      // Até lá ficam vazios (o painel mostra "…"), em vez dos da busca
+      // anterior.
+      statistics = null;
+      statsFuture.then((stats) {
+        if (stale()) return;
+        statistics =
+            stats.isSuccess ? stats.value : AtendimentoStatistics.empty;
+      }).ignore();
 
       clients.clear();
       services.clear();
       visibleClients.clear();
       haveServices = false;
 
-      var finished = false;
-      while (!finished) {
-        final result = await repository.fetchPage(query: query, page: page);
-        if (stale()) return;
-        if (!result.isSuccess) {
-          _fail(result.errorMessage ?? 'Falha ao carregar atendimentos.');
-          break;
+      // Até [parallelPages] páginas em voo ao mesmo tempo; cada uma é
+      // entregue na ordem (0, 1, 2...), mesmo que uma posterior chegue antes.
+      // Como antes, o fim é a primeira página vazia (ou o limite de páginas):
+      // depois dela nada novo é pedido e as já em voo são descartadas. Não
+      // se usa "página incompleta" como fim porque o servidor pode limitar o
+      // tamanho da página sem avisar.
+      final inFlight = <int, Future<AtendimentoResult<AtendimentoPage>>>{};
+      var nextToRequest = 0;
+      var endReached = false;
+      // Começa com uma página só. Só quando uma página volta cheia (há mais
+      // dados) as seguintes passam a ser pedidas em paralelo: a consulta de
+      // um representante, que cabe numa página, não gera pedidos à toa.
+      var window = 1;
+      void requestMore() {
+        while (!endReached &&
+            inFlight.length < window &&
+            nextToRequest < repository.maxPagesPerLoad) {
+          inFlight[nextToRequest] =
+              repository.fetchPage(query: query, page: nextToRequest);
+          nextToRequest++;
         }
+      }
 
-        final data = result.value!;
-        haveServices = haveServices || data.haveServices;
-        clients.addAll(data.services);
-        page++;
+      try {
+        requestMore();
+        while (inFlight.containsKey(page)) {
+          final result = await inFlight.remove(page)!;
+          if (stale()) return;
+          if (!result.isSuccess) {
+            _fail(result.errorMessage ?? 'Falha ao carregar atendimentos.');
+            break;
+          }
 
-        // Plota já a página que chegou.
-        await _rebuild();
-        if (stale()) return;
-        // A primeira página já está no mapa: quem chamou pode liberar a
-        // tela (fechar o "Carregando...") enquanto o resto continua.
-        notifyFirstData();
+          final data = result.value!;
+          haveServices = haveServices || data.haveServices;
+          clients.addAll(data.services);
+          page++;
+          window = data.services.length >= repository.pageSize
+              ? math.max(1, parallelPages)
+              : 1;
 
-        finished = data.services.isEmpty || page >= repository.maxPagesPerLoad;
+          // Plota já a página que chegou.
+          await _rebuild();
+          if (stale()) return;
+          // A primeira página já está no mapa: quem chamou pode liberar a
+          // tela (fechar o "Carregando...") enquanto o resto continua.
+          notifyFirstData();
+
+          if (data.services.isEmpty || page >= repository.maxPagesPerLoad) {
+            endReached = true;
+            break;
+          }
+          requestMore();
+        }
+      } finally {
+        // Páginas pedidas além do fim (ou de uma busca abandonada): o
+        // resultado não é usado, e um erro nelas não deve virar exceção
+        // solta.
+        for (final pending in inFlight.values) {
+          pending.ignore();
+        }
       }
 
       final stats = await statsFuture;
