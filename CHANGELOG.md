@@ -405,3 +405,8 @@ Layout Web com o visual atual da Consulta de Atendimento do BackOffice
 - Cores lidas do `ColorScheme` do app (`AtendimentoWebColors`): acompanha a
   skin e o modo claro/escuro.
 - Grade do pacote com o estilo das grades do BackOffice.
+
+## 0.1.39 — 2026-12-29
+
+- `roteiro` atualizado para 0.2.4. A 0.1.38 apontava para um commit do roteiro
+  que não está no GitHub, e o `pub get` falhava em máquinas sem ele em cache.
