@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/atendimento_format.dart';
 import '../../core/atendimento_statistics.dart';
 import '../theme/atendimento_theme.dart';
+import 'atendimento_web_panel.dart';
 
-/// Painel lateral do Web — reproduz o `InformationViewWithMap` do BackOffice.
+/// Painel lateral do Web: seletor Mapa/Grade, totais, agenda e as opções do
+/// mapa, com o mesmo visual da Consulta de Atendimento do BackOffice.
 ///
-/// Cards brancos com borda preta, botão Grid/Mapa do mesmo tamanho e as cores
-/// dos ícones iguais às do app.
+/// Precisa de altura limitada: os números rolam e as opções ficam fixas
+/// embaixo.
 class AtendimentoStatsPanel extends StatelessWidget {
   const AtendimentoStatsPanel({
     super.key,
@@ -17,7 +19,8 @@ class AtendimentoStatsPanel extends StatelessWidget {
     required this.showClient,
     required this.onToggleMap,
     required this.onShowClient,
-    this.width = 180,
+    this.loading = false,
+    this.width = 232,
   });
 
   final AtendimentoStatistics? statistics;
@@ -29,128 +32,118 @@ class AtendimentoStatsPanel extends StatelessWidget {
   final VoidCallback onToggleMap;
   final void Function(bool value) onShowClient;
 
+  /// Consulta em andamento. Enquanto os totais não chegam aparece "…" em vez
+  /// de um 0 enganoso.
+  final bool loading;
+
   final double width;
 
   @override
   Widget build(BuildContext context) {
     final stats = statistics ?? AtendimentoStatistics.empty;
+    final primary = Theme.of(context).colorScheme.primary;
+    final waiting = loading && statistics == null;
+    String count(int value) => waiting ? '…' : formatCount(value);
+    // Na agenda o zero quer dizer "sem agenda carregada".
+    String? agenda(int value) => value == 0 ? null : formatCount(value);
 
     return SizedBox(
       width: width,
-      child: Column(
-        children: [
-          _toggleButton(),
-          _box([
-            _info('Atendimentos', Icons.handshake, Theme.of(context).colorScheme.primary,
-                stats.grandTotal),
-            _info('Vendas', Icons.thumb_up, AtendimentoTheme.green,
-                stats.totalSales),
-            _info('Sem Vendas', Icons.thumb_down, AtendimentoTheme.red,
-                stats.totalNoSales),
-            _info('Orçamento', Icons.description, AtendimentoTheme.blue,
-                stats.totalBudget),
-            _info('Presencial', Icons.person, AtendimentoTheme.blue,
-                stats.totalOnsite),
-            _info('Remotas', Icons.settings_remote, AtendimentoTheme.blue,
-                stats.totalRemote),
-          ]),
-          _box([
-            _info('Agenda', Icons.event, Theme.of(context).colorScheme.primary,
-                counters.scheduled == 0 ? null : counters.scheduled),
-            _info('Atendidos', Icons.event_available, AtendimentoTheme.green,
-                counters.visited == 0 ? null : counters.visited),
-            _info('Não Atendidos', Icons.event_busy_rounded,
-                AtendimentoTheme.red,
-                counters.notVisited == 0 ? null : counters.notVisited),
-          ]),
-          Padding(
-            padding: const EdgeInsets.only(left: 5, right: 12),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text('Nome Cliente', style: TextStyle(fontSize: 13)),
-                ),
-                Switch(
-                  value: showClient,
-                  onChanged: onShowClient,
-                  activeThumbColor: Colors.white,
-                  activeTrackColor: Colors.black,
-                  inactiveThumbColor: Colors.black,
-                  inactiveTrackColor: Colors.white,
-                ),
-              ],
-            ),
+      child: AtendimentoWebPanel(
+        items: [
+          AtendimentoWebViewToggle(
+            isMap: isMap,
+            onChanged: (_) => onToggleMap(),
+          ),
+          AtendimentoWebSection(
+            title: 'Atendimentos',
+            children: [
+              AtendimentoWebMetric(
+                label: 'Total',
+                value: count(stats.grandTotal),
+                icon: Icons.handshake_outlined,
+                color: primary,
+                highlight: true,
+              ),
+              AtendimentoWebMetric(
+                label: 'Vendas',
+                value: count(stats.totalSales),
+                icon: Icons.thumb_up_alt_outlined,
+                color: AtendimentoTheme.green,
+              ),
+              AtendimentoWebMetric(
+                label: 'Sem vendas',
+                value: count(stats.totalNoSales),
+                icon: Icons.thumb_down_alt_outlined,
+                color: AtendimentoTheme.red,
+              ),
+              AtendimentoWebMetric(
+                label: 'Orçamento',
+                value: count(stats.totalBudget),
+                icon: Icons.description_outlined,
+                color: AtendimentoTheme.blue,
+              ),
+              AtendimentoWebMetric(
+                label: 'Presencial',
+                value: count(stats.totalOnsite),
+                icon: Icons.person_outline,
+                color: AtendimentoTheme.blue,
+              ),
+              AtendimentoWebMetric(
+                label: 'Remotas',
+                value: count(stats.totalRemote),
+                icon: Icons.settings_remote_outlined,
+                color: AtendimentoTheme.blue,
+              ),
+            ],
+          ),
+          AtendimentoWebSection(
+            title: 'Agenda',
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: AtendimentoWebMiniStat(
+                      label: 'Agendados',
+                      value: agenda(counters.scheduled),
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: AtendimentoWebMiniStat(
+                      label: 'Atendidos',
+                      value: agenda(counters.visited),
+                      color: AtendimentoTheme.green,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: AtendimentoWebMiniStat(
+                      label: 'Não atend.',
+                      tooltip: 'Não atendidos',
+                      value: agenda(counters.notVisited),
+                      color: AtendimentoTheme.red,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+        footer: [
+          AtendimentoWebSection(
+            title: 'Exibir no mapa',
+            children: [
+              AtendimentoWebOption(
+                label: 'Nome do cliente',
+                value: showClient,
+                onChanged: onShowClient,
+              ),
+            ],
           ),
         ],
       ),
-    );
-  }
-
-  /// Botão Grid/Mapa: mesma caixa branca com borda preta do BackOffice.
-  Widget _toggleButton() {
-    return InkWell(
-      onTap: onToggleMap,
-      child: Container(
-        height: 56,
-        margin: const EdgeInsets.all(2),
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          color: AtendimentoTheme.boxFill,
-          border: Border.all(color: AtendimentoTheme.boxBorder),
-          borderRadius: const BorderRadius.all(Radius.circular(5)),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          isMap ? 'Grid' : 'Mapa',
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: Colors.black,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _box(List<Widget> items) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.all(5),
-      margin: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: AtendimentoTheme.boxFill,
-        border: Border.all(color: AtendimentoTheme.boxBorder),
-        borderRadius: const BorderRadius.all(Radius.circular(5)),
-      ),
-      child: Column(children: items),
-    );
-  }
-
-  Widget _info(String title, IconData icon, Color color, int? value) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 92,
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 13, color: Colors.black),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        SizedBox(
-          width: 50,
-          child: Text(
-            value == null ? '-' : formatCount(value),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              color: Colors.black,
-            ),
-          ),
-        ),
-        Icon(icon, size: 16, color: color),
-      ],
     );
   }
 }

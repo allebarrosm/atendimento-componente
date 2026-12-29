@@ -3,18 +3,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  Future<void> pumpLegend(WidgetTester tester, double width) async {
+  Future<void> pumpLegend(
+    WidgetTester tester,
+    double width, {
+    AtendimentoFilter filter = const AtendimentoFilter(),
+    void Function(int, bool)? onToggle,
+  }) async {
     // dpr 1 para a largura lógica ser exatamente a pedida.
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = Size(width, 800);
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
             child: AtendimentoLegendBar(
-              filter: const AtendimentoFilter(),
-              onToggleSwitch: (_, __) {},
+              filter: filter,
+              onToggleSwitch: onToggle ?? (_, __) {},
             ),
           ),
         ),
@@ -23,68 +29,49 @@ void main() {
     await tester.pump();
   }
 
-  List<Offset> checkboxPositions(WidgetTester tester) {
-    final checkboxes = find.byType(Checkbox);
-    return <Offset>[
-      for (var i = 0; i < 7; i++) tester.getTopLeft(checkboxes.at(i)),
-    ];
-  }
+  const labels = [
+    'Agendado e atendido',
+    'Agendado e não atendido',
+    'Sem agenda',
+    'Sem agenda e atendido',
+    'Presencial',
+    'Remoto',
+    'Presencial fora do cliente',
+  ];
 
-  testWidgets('na largura cheia mantém as 4 colunas alinhadas em grade',
-      (tester) async {
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
-    await pumpLegend(tester, 1600);
+  testWidgets('cada pílula aciona o seu interruptor (1..7)', (tester) async {
+    final calls = <(int, bool)>[];
+    const filter = AtendimentoFilter();
+    await pumpLegend(tester, 1600,
+        filter: filter, onToggle: (id, value) => calls.add((id, value)));
 
-    expect(find.byType(Checkbox), findsNWidgets(7));
-    final pos = checkboxPositions(tester);
+    for (final label in labels) {
+      await tester.tap(find.text(label));
+    }
 
-    // Mesma coluna → mesmo x (0/1, 2/3, 4/5; o 6 é a coluna 4).
-    expect(pos[0].dx, closeTo(pos[1].dx, 0.5));
-    expect(pos[2].dx, closeTo(pos[3].dx, 0.5));
-    expect(pos[4].dx, closeTo(pos[5].dx, 0.5));
-
-    // Colunas em ordem crescente.
-    expect(pos[0].dx, lessThan(pos[2].dx));
-    expect(pos[2].dx, lessThan(pos[4].dx));
-    expect(pos[4].dx, lessThan(pos[6].dx));
-
-    // Mesma linha → mesmo y (1ª e 2ª linhas).
-    expect(pos[0].dy, closeTo(pos[2].dy, 0.5));
-    expect(pos[2].dy, closeTo(pos[4].dy, 0.5));
-    expect(pos[4].dy, closeTo(pos[6].dy, 0.5));
-    expect(pos[1].dy, closeTo(pos[3].dy, 0.5));
-    expect(pos[3].dy, closeTo(pos[5].dy, 0.5));
+    expect(calls, [
+      (1, !filter.showCheckAndService),
+      (2, !filter.showCheckAndNotService),
+      (3, !filter.showServices),
+      (4, !filter.showNotCheckAndService),
+      (5, !filter.showInPerson),
+      (6, !filter.showRemote),
+      (7, !filter.showInPersonFarAway),
+    ]);
   });
 
-  testWidgets('diminuindo a janela as colunas descem, sem estourar',
+  testWidgets('diminuindo a janela as pílulas descem, sem estourar',
       (tester) async {
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
-
     for (final width in <double>[1600, 900, 640, 480, 360]) {
       await pumpLegend(tester, width);
 
-      expect(
-        tester.takeException(),
-        isNull,
-        reason: 'estourou o layout em $width px',
-      );
-
-      expect(find.byType(Checkbox), findsNWidgets(7));
-
-      final barWidth = tester.getSize(find.byType(AtendimentoLegendBar)).width;
+      expect(tester.takeException(), isNull,
+          reason: 'estourou o layout em $width px');
+      final items = find.byType(AtendimentoWebLegendItem);
+      expect(items, findsNWidgets(7));
       for (var i = 0; i < 7; i++) {
-        final rect = tester.getRect(find.byType(Checkbox).at(i));
-        expect(
-          rect.right,
-          lessThanOrEqualTo(barWidth + 0.5),
-          reason: 'checkbox $i saiu da legenda em $width px',
-        );
+        expect(tester.getRect(items.at(i)).right, lessThanOrEqualTo(width),
+            reason: 'item $i saiu da legenda em $width px');
       }
     }
   });

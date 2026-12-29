@@ -386,3 +386,22 @@ Correções encontradas ao conferir o retorno real de `GetClientesSemAtendimento
 - Estatísticas aparecem assim que chegam, sem esperar a última página.
   Durante a carga `statistics` fica `null`.
 - `roteiro` atualizado para 0.2.3 (sair da tela cheia por botão ou Esc).
+
+## 0.1.38 — 2026-12-29
+
+Layout Web com o visual atual da Consulta de Atendimento do BackOffice
+(3.0.0+21). O layout mobile (Gestão) não muda.
+
+- Mapa/grade em moldura arredondada, painel lateral com seletor
+  **Mapa | Grade**, totais, agenda e "Nome do cliente" fixo no rodapé.
+- Totais mostram "…" enquanto a resposta não chega, em vez de 0.
+- Legenda em pílulas clicáveis no lugar dos checkboxes, com os mesmos 7
+  filtros. `AtendimentoLegendBar` perde `widthFactor`, `itemHeight`,
+  `minColumnWidth` e `spacing`.
+- Nova janela de detalhes do pino (`AtendimentoInfoCard`).
+- Pílulas do mapa: "Fechar Street View" e dica quando não há pino escolhido.
+- Voltar da grade ou fechar o Street View enquadra os pinos, em vez de abrir
+  na visão do Brasil.
+- Cores lidas do `ColorScheme` do app (`AtendimentoWebColors`): acompanha a
+  skin e o modo claro/escuro.
+- Grade do pacote com o estilo das grades do BackOffice.

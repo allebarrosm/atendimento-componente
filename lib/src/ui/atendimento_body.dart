@@ -6,7 +6,6 @@ import 'package:mobx/mobx.dart';
 import 'package:roteiro/ui.dart'
     show
         RoteiroCircleButton,
-        RoteiroInfoWindowData,
         RoteiroMap,
         RoteiroMapButton,
         RoteiroMapController;
@@ -16,11 +15,13 @@ import 'store/atendimento_store.dart';
 import 'widgets/atendimento_card.dart';
 import 'widgets/atendimento_filter_panel.dart';
 import 'widgets/atendimento_grid.dart';
+import 'widgets/atendimento_info_card.dart';
 import 'widgets/atendimento_legend_bar.dart';
 import 'widgets/atendimento_stats_header.dart';
 import 'widgets/atendimento_stats_panel.dart';
 import 'widgets/atendimento_street_view_card.dart';
 import 'widgets/atendimento_coordinate_card.dart';
+import 'widgets/atendimento_web_panel.dart';
 
 /// Layout usado pela tela.
 ///
@@ -108,6 +109,15 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
           if (!_fitted) _fitMarkers();
         },
       ),
+      // Fechar o Street View recria o mapa, que no Web voltaria para a visão
+      // do Brasil: pede para ele enquadrar os pinos ao ser recriado.
+      if (_layout == AtendimentoLayout.web)
+        reaction<bool>(
+          (_) => _mapController.isStreetView,
+          (open) {
+            if (!open) _mapController.setStart(true);
+          },
+        ),
     ];
   }
 
@@ -212,67 +222,54 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
   // ------------------------------------------------------------------ web
 
   Widget _buildWeb(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 30, right: 20, top: 5),
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 55),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: widget.store.isMap
-                      ? _buildMap(context)
-                      : (widget.gridBuilder?.call(
-                              context, widget.store.rows) ??
-                          AtendimentoGrid(
-                            rows: widget.store.rows,
-                            onRowTap: (atendimento) {
-                              widget.store.select(atendimento);
-                              widget.store.setMap(true);
-                            },
-                            loadingMore: widget.store.loadingMore,
-                            onLoadMore: widget.store.hasMore
-                                ? widget.store.loadMore
-                                : null,
-                          )),
-                ),
-                const SizedBox(width: 10),
-                AtendimentoStatsPanel(
-                  statistics: widget.store.statistics,
-                  counters: widget.store.counters,
-                  isMap: widget.store.isMap,
-                  showClient: widget.store.showClient,
-                  onToggleMap: () {
-                    // Indo para a grade: fecha o panorama, senão ao voltar
-                    // para o mapa ele reapareceria na coordenada antiga.
-                    if (widget.store.isMap) _mapController.closeStreetView();
-                    widget.store.setMap(!widget.store.isMap);
-                  },
-                  onShowClient: widget.store.setShowClient,
-                ),
-              ],
-            ),
-          ),
-          // Barra de legenda/filtros, embaixo do mapa (como no BackOffice).
-          // Some junto com o mapa quando o Street View está aberto.
-          Positioned(
-            left: 0,
-            bottom: 0,
-            child: Observer(
-              builder: (context) => _mapController.isStreetView
-                  ? const SizedBox.shrink()
-                  : AtendimentoLegendBar(
-                      filter: widget.store.filter,
-                      onToggleSwitch: widget.store.setFilterSwitch,
-                    ),
-            ),
-          ),
-        ],
+    final store = widget.store;
+
+    return AtendimentoWebLayout(
+      main: store.isMap
+          ? _buildMap(context)
+          : (widget.gridBuilder?.call(context, store.rows) ??
+              AtendimentoGrid(
+                rows: store.rows,
+                onRowTap: (atendimento) {
+                  store.select(atendimento);
+                  _toggleWebMap();
+                },
+                loadingMore: store.loadingMore,
+                onLoadMore: store.hasMore ? store.loadMore : null,
+              )),
+      // Some junto com o mapa quando o Street View está aberto.
+      legend: Observer(
+        builder: (context) => _mapController.isStreetView
+            ? const SizedBox.shrink()
+            : AtendimentoLegendBar(
+                filter: store.filter,
+                onToggleSwitch: store.setFilterSwitch,
+              ),
+      ),
+      panel: AtendimentoStatsPanel(
+        statistics: store.statistics,
+        counters: store.counters,
+        loading: store.loading,
+        isMap: store.isMap,
+        showClient: store.showClient,
+        onToggleMap: _toggleWebMap,
+        onShowClient: store.setShowClient,
       ),
     );
+  }
+
+  void _toggleWebMap() {
+    final store = widget.store;
+    if (store.isMap) {
+      // Indo para a grade: fecha o panorama, senão ao voltar para o mapa ele
+      // reapareceria na coordenada antiga.
+      _mapController.closeStreetView();
+    } else {
+      // Voltando da grade o mapa é criado de novo: enquadra os pinos em vez
+      // de abrir na visão do Brasil.
+      _mapController.setStart(true);
+    }
+    store.setMap(!store.isMap);
   }
 
   // ------------------------------------------------------------------ mapa
@@ -297,19 +294,9 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
           // "Alterar coordenadas" os pinos são arrastáveis e nunca agrupam.
           clustering: true,
           streetViewTarget: store.streetViewCoord,
-          // A janela de detalhes (Data/Cliente/CNPJ...) é só do Web. No
-          // mobile o pino selecionado mostra apenas o card de Street View.
-          infoWindow: _layout != AtendimentoLayout.web ||
-                  selected == null ||
-                  !store.showInfoWindow ||
-                  store.editing != null
-              ? null
-              : RoteiroInfoWindowData(
-                  title: selected.displayName,
-                  subtitle: selected.address,
-                  rows: selected.toViewRows(),
-                ),
-          onCloseInfoWindow: store.closeInfoWindow,
+          // A janela de detalhes é só do Web e é a do componente (abaixo), não
+          // a do `roteiro`. No mobile o pino mostra só o card de Street View.
+          infoWindow: null,
           // No Web não há card: o panorama abre pela pílula ao lado de
           // "Satélite". No mobile o card fica no rodapé, como no Gestão.
           detailsCard: _layout == AtendimentoLayout.mobile
@@ -346,6 +333,24 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
             ),
           ),
         if (_layout == AtendimentoLayout.web) _buildMapPills(context),
+        if (_layout == AtendimentoLayout.web &&
+            selected != null &&
+            store.showInfoWindow &&
+            store.editing == null &&
+            !_mapController.isStreetView)
+          Positioned(
+            top: 70,
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: AtendimentoInfoCard(
+                atendimento: selected,
+                onClose: store.closeInfoWindow,
+              ),
+            ),
+          ),
         // Confirmação da alteração de coordenada: panorama à esquerda, dados
         // do cliente à direita e o botão Mudar Coordenada (Web).
         if (_layout == AtendimentoLayout.web && store.editing != null)
@@ -461,39 +466,44 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
     );
   }
 
-  /// Pílulas "Satélite" e "StreetView" no topo do mapa (layout do BackOffice).
+  /// Pílulas "Satélite" e "Street View" no topo do mapa (layout do BackOffice).
   ///
-  /// O Street View abre por aqui (não há mais card no rodapé):
-  /// - sem ponto selecionado a pílula fica **cinza** e não responde ao toque;
-  /// - com ponto selecionado fica branca e abre o panorama no lugar do mapa;
-  /// - com o panorama aberto fica **escura** (e fecha ao tocar), enquanto a
-  ///   pílula "Satélite/Mapa" some.
+  /// - sem ponto selecionado a de Street View fica desabilitada, com a dica
+  ///   de clicar num pino;
+  /// - com ponto selecionado ela abre o panorama no lugar do mapa;
+  /// - com o panorama aberto vira **Fechar Street View** e a pílula
+  ///   "Satélite/Mapa" some.
   Widget _buildMapPills(BuildContext context) {
     // Ao lado do botão de tela cheia (que o mapa desenha em `right: 12`).
     return Positioned(
-      // Centralizado com o botão de tela cheia (46px em `top: 12`).
-      top: 19,
+      top: 17,
       right: 66,
       child: Observer(
         builder: (context) {
           final target = widget.store.streetViewCoord;
           final active = _mapController.isStreetView;
+          final normal = _mapController.isNormalType;
 
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!active) ...[
-                _pill(
-                  label: _mapController.isNormalType ? 'Satélite' : 'Mapa',
+                AtendimentoWebMapPill(
+                  label: normal ? 'Satélite' : 'Mapa',
+                  icon: normal
+                      ? Icons.satellite_alt_outlined
+                      : Icons.map_outlined,
                   onTap: _mapController.toggleMapType,
                 ),
                 const SizedBox(width: 8),
               ],
-              _pill(
-                label: 'StreetView',
-                icon: Icons.streetview,
-                disabled: !active && target == null,
+              AtendimentoWebMapPill(
+                label: active ? 'Fechar Street View' : 'Street View',
+                icon: active ? Icons.close : Icons.streetview,
                 active: active,
+                tooltip: !active && target == null
+                    ? 'Clique num pino para ver a rua'
+                    : null,
                 onTap: active
                     ? _mapController.closeStreetView
                     : target == null
@@ -503,57 +513,6 @@ class _AtendimentoBodyState extends State<AtendimentoBody> {
             ],
           );
         },
-      ),
-    );
-  }
-
-  Widget _pill({
-    required String label,
-    IconData? icon,
-    bool disabled = false,
-    bool active = false,
-    VoidCallback? onTap,
-  }) {
-    final background = active
-        ? const Color(0xFF1B1B1B)
-        : disabled
-            ? const Color(0xFF7A7A7A)
-            : Colors.white;
-    final foreground =
-        active || disabled ? Colors.white : Colors.black;
-
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(24),
-      elevation: 2,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onTap,
-        child: Padding(
-          // Mais largo e mais achatado.
-          padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 16,
-                  color: foreground,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.normal,
-                  color: foreground,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

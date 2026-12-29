@@ -303,6 +303,10 @@ AtendimentoBody(
 )
 ```
 
+No Web as cores vêm do `ColorScheme` do app (`primary`, `primaryContainer`,
+`surface`, `onSurface`, `onSurfaceVariant`, `outline`, `outlineVariant`), então
+a tela acompanha a skin e o modo claro/escuro sem configuração.
+
 O `AtendimentoBody` **não tem `Scaffold`**: o app mantém abas, menu e o diálogo de
 filtro de período/representante, chamando `store.load(...)` como hoje.
 

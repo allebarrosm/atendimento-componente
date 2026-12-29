@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/atendimento.dart';
 import '../../core/atendimento_format.dart';
 import '../store/atendimento_marker_factory.dart';
+import '../theme/atendimento_web_colors.dart';
 
 /// Grade do Web — mesmas colunas do `ServiceDataSource` do BackOffice.
 class AtendimentoGrid extends StatelessWidget {
@@ -35,60 +36,106 @@ class AtendimentoGrid extends StatelessWidget {
       );
     }
 
-    return Scrollbar(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SingleChildScrollView(
-          child: DataTable(
-            headingRowHeight: 40,
-            dataRowMinHeight: 34,
-            dataRowMaxHeight: 40,
-            columnSpacing: 18,
-            columns: const [
-              DataColumn(label: Text('Data')),
-              DataColumn(label: Text('Representante')),
-              DataColumn(label: Text('Razão Social')),
-              DataColumn(label: Text('Fantasia')),
-              DataColumn(label: Text('CNPJ')),
-              DataColumn(label: Text('Endereço')),
-              DataColumn(label: Text('Modalidade')),
-              DataColumn(label: Text('Resultado')),
-              DataColumn(label: Text('Observação')),
-              DataColumn(label: Text('Situação')),
-              DataColumn(label: Text('Duração')),
-            ],
-            rows: [
-              for (final atendimento in rows)
-                DataRow(
-                  onSelectChanged: onRowTap == null
-                      ? null
-                      : (_) => onRowTap!(atendimento),
-                  cells: [
-                    DataCell(Text(atendimento.startDateText)),
-                    DataCell(Text(atendimento.agentName ?? '-')),
-                    DataCell(Text(atendimento.corporateName)),
-                    DataCell(Text(atendimento.fantasy ?? '-')),
-                    DataCell(Text(formatDocument(atendimento.cnpj))),
-                    DataCell(
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 220),
-                        child: Text(
-                          atendimento.address,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+    final colors = AtendimentoWebColors.of(context);
+
+    // Ocupa a largura toda quando sobra espaço; se não cabe, rola para o lado.
+    return ColoredBox(
+      color: colors.surface,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Scrollbar(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: DataTable(
+                  showCheckboxColumn: false,
+                  headingRowHeight: 48,
+                  dataRowMinHeight: 48,
+                  dataRowMaxHeight: 48,
+                  columnSpacing: 24,
+                  dividerThickness: 1,
+                  headingRowColor: WidgetStatePropertyAll(colors.surfaceSunken),
+                  dataRowColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.hovered)
+                        ? colors.primarySoft.withValues(alpha: 0.6)
+                        : null,
+                  ),
+                  headingTextStyle: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  dataTextStyle:
+                      TextStyle(fontSize: 13, color: colors.textPrimary),
+                  columns: [
+                    for (final title in _columns)
+                      DataColumn(label: Text(title)),
+                  ],
+                  rows: [
+                    for (final atendimento in rows)
+                      DataRow(
+                        onSelectChanged: onRowTap == null
+                            ? null
+                            : (_) => onRowTap!(atendimento),
+                        cells: [
+                          for (final value in _values(atendimento))
+                            DataCell(_cell(value, colors)),
+                        ],
                       ),
-                    ),
-                    DataCell(Text(modalityLabel(atendimento))),
-                    DataCell(Text(atendimento.descriptionService ?? '-')),
-                    DataCell(Text(atendimento.observation ?? '-')),
-                    DataCell(Text(atendimento.descriptionSituation)),
-                    DataCell(Text(atendimento.durationText)),
                   ],
                 ),
-            ],
+              ),
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  static const _columns = [
+    'Data',
+    'Representante',
+    'Razão Social',
+    'Fantasia',
+    'CNPJ',
+    'Endereço',
+    'Modalidade',
+    'Resultado',
+    'Observação',
+    'Situação',
+    'Duração',
+  ];
+
+  static List<String?> _values(Atendimento a) => [
+        a.startDateText,
+        a.agentName,
+        a.corporateName,
+        a.fantasy,
+        formatDocument(a.cnpj),
+        a.address,
+        modalityLabel(a),
+        a.descriptionService,
+        a.observation,
+        a.descriptionSituation,
+        a.durationText,
+      ];
+
+  /// Vazio vira "—"; texto longo é cortado e aparece inteiro na dica.
+  static Widget _cell(String? value, AtendimentoWebColors colors) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return Text('—', style: TextStyle(color: colors.textTertiary));
+    }
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
+    );
+    if (text.length <= 30) return content;
+    return Tooltip(
+      message: text,
+      waitDuration: const Duration(milliseconds: 500),
+      child: content,
     );
   }
 }
